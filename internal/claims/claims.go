@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/kunalarneja/reviewtour/internal/layer"
 	"github.com/kunalarneja/reviewtour/internal/model"
 )
 
@@ -98,7 +99,10 @@ func Tag(texts []string, files []model.FileChange, checks []model.Check) []model
 				}
 			}
 			for name, chk := range green {
-				if name != "" && strings.Contains(strings.ToLower(t), name) {
+				if name == "" || generic[name] {
+					continue // "test", "build", "lint", "ci" are words first; the tests-pass rule covers them
+				}
+				if namesToken(t, name) {
 					ev = append(ev, model.Evidence{Kind: "check", Ref: chk.Name, URL: chk.URL, Result: "success"})
 				}
 			}
@@ -114,6 +118,9 @@ func Tag(texts []string, files []model.FileChange, checks []model.Check) []model
 			ev = dedupe(ev)
 			var located []model.Evidence
 			for _, m := range codeIdent.FindAllStringSubmatch(t, -1) {
+				if trivial[strings.ToLower(m[1])] || len(m[1]) < 4 {
+					continue
+				}
 				if p, ok := index[m[1]]; ok {
 					located = append(located, model.Evidence{Kind: "file", Ref: p, Result: "names `" + m[1] + "`, which the diff touches"})
 				}
@@ -159,6 +166,9 @@ func hasTest(ev []model.Evidence) bool {
 func addedTests(files []model.FileChange) map[string]string {
 	out := map[string]string{}
 	for _, f := range files {
+		if layer.Kind(f.Path) != "test" {
+			continue // a test name in a doc or a comment is a mention, not a test
+		}
 		for _, line := range strings.Split(f.Patch, "\n") {
 			if !strings.HasPrefix(line, "+") {
 				continue
@@ -236,3 +246,15 @@ func identIndex(files []model.FileChange) map[string]string {
 }
 
 var identWords = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]{2,}`)
+
+// trivial identifiers say nothing about where a claim lives.
+var trivial = map[string]bool{"true": true, "false": true, "nil": true, "null": true, "none": true, "self": true, "this": true, "return": true, "error": true, "string": true, "int": true, "bool": true, "main": true, "test": true, "tests": true}
+
+var generic = map[string]bool{"test": true, "tests": true, "build": true, "lint": true, "ci": true, "check": true, "checks": true, "deploy": true}
+
+// namesToken says whether text contains name as a whole token (case-insensitive), so a
+// check called "test" does not match inside "TestTokenRateLimit".
+func namesToken(text, name string) bool {
+	re, err := regexp.Compile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_])`)
+	return err == nil && re.MatchString(text)
+}

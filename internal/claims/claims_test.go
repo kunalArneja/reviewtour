@@ -29,3 +29,21 @@ func TestTagLocatesNamedCodeWithoutProvingIt(t *testing.T) {
 		t.Fatalf("expected a file pointer: %+v", cs[0].Evidence)
 	}
 }
+
+func TestTestNamesInDocsAreNotEvidence(t *testing.T) {
+	files := []model.FileChange{
+		{Path: "docs/review.md", Patch: "@@ -0,0 +1 @@\n+Covered by TestTokenRateLimit.\n"},
+		{Path: "internal/auth/limiter_test.go", Patch: "@@ -0,0 +1 @\n+func TestOther(t *testing.T) {}\n"},
+	}
+	green := []model.Check{{Name: "test", Status: "completed", Conclusion: "success"}}
+	cs := Tag([]string{"TestTokenRateLimit covers the limit", "TestOther covers the rest", "The `true` flag is set"}, files, green)
+	if cs[0].Status != model.Asserted {
+		t.Fatalf("a test name in a doc must not prove: %+v", cs[0])
+	}
+	if cs[1].Status != model.Proven {
+		t.Fatalf("a test in a test file with green checks proves: %+v", cs[1])
+	}
+	if len(cs[2].Evidence) != 0 {
+		t.Fatalf("trivial identifiers must not locate: %+v", cs[2].Evidence)
+	}
+}

@@ -78,8 +78,9 @@ nav{border-right:1px solid var(--line);padding:16px;position:sticky;top:0;height
 nav ol{list-style:none;padding:0;margin:0}nav li{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center}
 nav li.active{background:var(--card);outline:1px solid var(--line)}nav .tier{font-size:11px;padding:1px 6px;border-radius:10px;border:1px solid var(--line);color:var(--mut)}
 .tier.protected{color:var(--bad);border-color:var(--bad)}.tier.cosmetic{color:var(--mut)}
-section.content{padding:16px 24px;max-width:1100px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 16px}
+section.content{padding:16px 24px;max-width:1280px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 16px;overflow:auto}
+td:last-child{min-width:230px}
 .card h2{font-size:15px;margin:0 0 8px}.card h3{font-size:14px;margin:12px 0 6px}
 .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);margin-left:6px}
 .badge.proven{color:var(--ok);border-color:var(--ok)}.badge.asserted{color:var(--warn);border-color:var(--warn)}.badge.unverifiable{color:var(--mut)}
