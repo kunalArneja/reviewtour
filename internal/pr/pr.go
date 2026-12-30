@@ -57,10 +57,11 @@ func Parse(arg string) (repo string, number int, err error) {
 // Fetch reads the PR, its files and the head's check runs and statuses.
 func Fetch(repo string, number int) (*Raw, error) {
 	var meta struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
-		URL   string `json:"html_url"`
-		User  struct {
+		Title        string `json:"title"`
+		Body         string `json:"body"`
+		URL          string `json:"html_url"`
+		ChangedFiles int    `json:"changed_files"`
+		User         struct {
 			Login string `json:"login"`
 		} `json:"user"`
 		Head struct {
@@ -73,23 +74,20 @@ func Fetch(repo string, number int) (*Raw, error) {
 	if err := ghJSON(&meta, "api", fmt.Sprintf("repos/%s/pulls/%d", repo, number)); err != nil {
 		return nil, err
 	}
-	var files []struct {
-		Filename  string `json:"filename"`
-		Status    string `json:"status"`
-		Additions int    `json:"additions"`
-		Deletions int    `json:"deletions"`
-		Patch     string `json:"patch"`
+	out, err := gh("api", "--paginate", "--slurp", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", repo, number))
+	if err != nil {
+		return nil, fmt.Errorf("reading the file list (needs gh 2.48 or later): %w", err)
 	}
-	if err := ghJSON(&files, "api", "--paginate", "--slurp", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", repo, number)); err != nil {
-		// --slurp needs gh >= 2.50; fall back to a single page
-		if err2 := ghJSON(&files, "api", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", repo, number)); err2 != nil {
-			return nil, err
-		}
+	files, err := decodeFilePages([]byte(out))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) != meta.ChangedFiles {
+		// GitHub lists at most 3000 files; never present part of a PR as the whole of it.
+		return nil, fmt.Errorf("the PR changes %d files but GitHub listed %d; refusing to build a partial tour", meta.ChangedFiles, len(files))
 	}
 	raw := &Raw{Repo: repo, Number: number, Title: meta.Title, Body: meta.Body, URL: meta.URL, Author: meta.User.Login, HeadSHA: meta.Head.SHA, BaseRef: meta.Base.Ref}
-	for _, f := range files {
-		raw.Files = append(raw.Files, model.FileChange{Path: f.Filename, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Patch: f.Patch})
-	}
+	raw.Files = files
 	var runs struct {
 		CheckRuns []struct {
 			Name       string `json:"name"`
@@ -120,6 +118,27 @@ func Fetch(repo string, number int) (*Raw, error) {
 		}
 	}
 	return raw, nil
+}
+
+// decodeFilePages flattens gh's --slurp output, which is one array per page.
+func decodeFilePages(b []byte) ([]model.FileChange, error) {
+	var pages [][]struct {
+		Filename  string `json:"filename"`
+		Status    string `json:"status"`
+		Additions int    `json:"additions"`
+		Deletions int    `json:"deletions"`
+		Patch     string `json:"patch"`
+	}
+	if err := json.Unmarshal(b, &pages); err != nil {
+		return nil, fmt.Errorf("file list: %w", err)
+	}
+	var out []model.FileChange
+	for _, page := range pages {
+		for _, f := range page {
+			out = append(out, model.FileChange{Path: f.Filename, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Patch: f.Patch})
+		}
+	}
+	return out, nil
 }
 
 // LoadFixture reads a Raw from a JSON file.

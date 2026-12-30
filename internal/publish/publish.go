@@ -45,6 +45,9 @@ func Body(d *model.Decisions, t *model.Tour) string {
 	fmt.Fprintf(&b, "reviewtour review of `%s`\n\n", short(d.HeadSHA))
 	var last string
 	for _, it := range items {
+		if it.Verdict == "" || (it.Path != "" && it.Line > 0) {
+			continue // line comments become review threads
+		}
 		if it.Verdict != last {
 			fmt.Fprintf(&b, "**%s**\n", strings.ToUpper(it.Verdict[:1])+it.Verdict[1:])
 			last = it.Verdict
@@ -81,7 +84,7 @@ func Pending(d *model.Decisions, body string, currentHead string) (string, error
 		if it.Path == "" || it.Line == 0 {
 			continue
 		}
-		threads = append(threads, fmt.Sprintf(`{path:%q,line:%d,side:RIGHT,body:%q}`, it.Path, it.Line, it.Verdict+": "+it.Note))
+		threads = append(threads, fmt.Sprintf(`{path:%q,line:%d,side:RIGHT,body:%q}`, it.Path, it.Line, it.Note))
 	}
 	mutation := fmt.Sprintf(`mutation{addPullRequestReview(input:{pullRequestId:%q,commitOID:%q,body:%q,threads:[%s]}){pullRequestReview{url state}}}`, prID, d.HeadSHA, body, strings.Join(threads, ","))
 	out, err := gh("api", "graphql", "-f", "query="+mutation, "--jq", ".data.addPullRequestReview.pullRequestReview | \"\\(.url) \\(.state)\"")

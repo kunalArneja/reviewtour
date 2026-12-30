@@ -47,3 +47,18 @@ func TestTestNamesInDocsAreNotEvidence(t *testing.T) {
 		t.Fatalf("trivial identifiers must not locate: %+v", cs[2].Evidence)
 	}
 }
+
+func TestPlacePutsAClaimWhereItsCodeIs(t *testing.T) {
+	layers := []model.Layer{
+		{ID: "L1", Files: []model.FileChange{{Path: "a.go", Patch: "+func loadPlan() { shared() }"}}},
+		{ID: "L2", Files: []model.FileChange{{Path: "b.go", Patch: "+func pickArm() { shared() }"}}},
+		{ID: "L3", StackedOn: "o/r#1", Files: []model.FileChange{{Path: "c.go", Patch: "+func elsewhere() {}"}}},
+	}
+	loose := Place([]model.Claim{{ID: "C1", Text: "`pickArm` uses `shared`"}, {ID: "C2", Text: "It is fast"}, {ID: "C3", Text: "`elsewhere` works"}}, layers)
+	if len(layers[1].Claims) != 1 || layers[1].Claims[0] != "C1" || len(layers[0].Claims) != 0 {
+		t.Fatalf("placed wrongly: %+v", layers)
+	}
+	if strings.Join(loose, ",") != "C2,C3" {
+		t.Fatalf("loose %v", loose)
+	}
+}

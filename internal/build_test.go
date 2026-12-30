@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -207,5 +208,59 @@ func TestIgnoredChecksAreNotEvidence(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tour.NotChecked, "\n"), "ignored by .reviewtour.json and not used as evidence: lint") {
 		t.Fatalf("not-checked must name the ignored check: %v", tour.NotChecked)
+	}
+}
+
+func TestManifestExplanationsAndFileOrder(t *testing.T) {
+	raw, err := pr.LoadFixture("../testdata/pr_rate_limit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/m.json"
+	m := `{"title":"Slow down token requests","summary":"Limits calls.","layers":[{"title":"Limiter","question":"What if count fails?","steps":["count","  over -> 429"],"files":["internal/auth/token.go","internal/auth/*.go"]}]}`
+	if err := os.WriteFile(path, []byte(m), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tour, err := Build(raw, Options{Config: config.Default(), ManifestPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := tour.Layers[0]
+	if l.Files[0].Path != "internal/auth/token.go" {
+		t.Errorf("files must keep the listed order, got %s first", l.Files[0].Path)
+	}
+	if l.Prompt != "What if count fails?" || len(l.Steps) != 2 || tour.PlainTitle == "" || tour.Summary == "" {
+		t.Errorf("manifest text lost: %+v", l)
+	}
+	if !strings.Contains(strings.Join(tour.NotChecked, "\n"), "Nothing checked them against the code") {
+		t.Error("hand-written explanations must be declared as unchecked")
+	}
+}
+
+func TestStackedFilesAreSetAsideOnlyWhenIdentical(t *testing.T) {
+	raw, err := pr.LoadFixture("../testdata/pr_rate_limit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := &pr.Raw{Repo: "acme/api", Number: 420}
+	for _, f := range raw.Files {
+		switch f.Path {
+		case "db/migrations/0042_rate_limits.sql", "assets/logo.png": // the image has no patch to compare
+			base.Files = append(base.Files, f)
+		case "internal/auth/token.go":
+			f.Patch += "+// differs\n"
+			base.Files = append(base.Files, f)
+		}
+	}
+	tour, err := Build(raw, Options{Config: config.Default(), StackedOn: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := tour.Layers[len(tour.Layers)-1]
+	if last.StackedOn != "acme/api#420" || len(last.Files) != 1 || last.Files[0].Path != "db/migrations/0042_rate_limits.sql" {
+		t.Fatalf("only the identical patch may be set aside: %+v", last)
+	}
+	if !strings.Contains(strings.Join(tour.NotChecked, "\n"), "set aside") {
+		t.Error("not-checked must say files were set aside")
 	}
 }

@@ -51,7 +51,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  reviewtour build <pr-url|owner/repo#n|n> [--out DIR] [--manifest FILE] [--fixture FILE] [--config FILE]
+  reviewtour build <pr-url|owner/repo#n|n> [--out DIR] [--manifest FILE] [--stacked-on PR] [--fixture FILE] [--config FILE]
       writes DIR/index.html, DIR/summary.md, DIR/tour.json, DIR/codetour.tour, DIR/findings.rdjsonl
   reviewtour publish <decisions.json> [--tour DIR/tour.json] [--dry-run]
       creates a PENDING review under your gh token from the decisions you exported; you submit it in GitHub
@@ -63,6 +63,7 @@ func build(args []string) error {
 	out := fs.String("out", "", "output directory (default .reviewtour/<number>)")
 	manifest := fs.String("manifest", "", "reading-order manifest file (JSON); overrides a reviewtour block in the PR body")
 	fixture := fs.String("fixture", "", "read the PR from this JSON fixture instead of GitHub")
+	stackedOn := fs.String("stacked-on", "", "a PR this one is stacked on; files with an identical patch there are set aside in a last step")
 	cfgPath := fs.String("config", ".reviewtour.json", "reviewer-side config; read from the working directory, never from the PR")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
@@ -87,7 +88,17 @@ func build(args []string) error {
 	if err != nil {
 		return err
 	}
-	t, err := internal.Build(raw, internal.Options{Config: cfg, ManifestPath: *manifest})
+	opt := internal.Options{Config: cfg, ManifestPath: *manifest}
+	if *stackedOn != "" {
+		repo, n, err := pr.Parse(*stackedOn)
+		if err != nil {
+			return err
+		}
+		if opt.StackedOn, err = pr.Fetch(repo, n); err != nil {
+			return err
+		}
+	}
+	t, err := internal.Build(raw, opt)
 	if err != nil {
 		return err
 	}

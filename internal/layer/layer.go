@@ -66,14 +66,18 @@ func Kind(p string) string {
 // Manifest is the author's reading order. It is data, not configuration: a manifest can
 // say what to read first, nothing else.
 type Manifest struct {
-	Layers []ManifestLayer `json:"layers"`
+	Title   string          `json:"title"` // plain-language title for the page
+	Summary string          `json:"summary"`
+	Layers  []ManifestLayer `json:"layers"`
 }
 
 // ManifestLayer names files by exact path or by glob (path.Match syntax, "**" not supported).
 type ManifestLayer struct {
-	Title string   `json:"title"`
-	Why   string   `json:"why"`
-	Files []string `json:"files"`
+	Title    string   `json:"title"`
+	Why      string   `json:"why"`
+	Question string   `json:"question"` // replaces the generic focus line
+	Steps    []string `json:"steps"`    // pseudo-code; leading spaces are kept as indentation
+	Files    []string `json:"files"`
 }
 
 // Generate builds the reading order without a manifest.
@@ -118,12 +122,13 @@ func Generate(files []model.FileChange, rules *risk.Rules) []model.Layer {
 // in the diff. A manifest that matches nothing at all is rejected.
 func FromManifest(m Manifest, files []model.FileChange, rules *risk.Rules) ([]model.Layer, []string, error) {
 	placed := map[string]int{} // path -> manifest layer index
+	rank := map[string]int{}   // path -> position of the entry that placed it, so files keep the listed order
 	var problems []string
 	// Exact paths first, across every layer, so a glob in an earlier layer cannot take a
 	// file a later layer names outright.
 	for pass := 0; pass < 2; pass++ {
 		for li, ml := range m.Layers {
-			for _, pat := range ml.Files {
+			for pi, pat := range ml.Files {
 				isGlob := strings.ContainsAny(pat, "*?[") || strings.HasSuffix(pat, "/")
 				if (pass == 0) == isGlob {
 					continue
@@ -134,7 +139,7 @@ func FromManifest(m Manifest, files []model.FileChange, rules *risk.Rules) ([]mo
 						continue
 					}
 					if f.Path == pat || (isGlob && globMatch(pat, f.Path)) {
-						placed[f.Path] = li
+						placed[f.Path], rank[f.Path] = li, pi
 						hit = true
 					}
 				}
@@ -155,12 +160,17 @@ func FromManifest(m Manifest, files []model.FileChange, rules *risk.Rules) ([]mo
 		if len(fs) == 0 {
 			continue
 		}
+		sort.SliceStable(fs, func(a, b int) bool { return rank[fs[a].Path] < rank[fs[b].Path] })
 		k := majorityKind(fs)
 		why := ml.Why
 		if why == "" {
 			why = whys[k]
 		}
-		out = append(out, finish(model.Layer{Title: ml.Title, Kind: k, Why: why, Prompt: prompts[k], Files: fs}, rules))
+		question := ml.Question
+		if question == "" {
+			question = prompts[k]
+		}
+		out = append(out, finish(model.Layer{Title: ml.Title, Kind: k, Why: why, Prompt: question, Steps: ml.Steps, Files: fs}, rules))
 	}
 	if len(out) == 0 {
 		return nil, problems, fmt.Errorf("manifest places no file from the diff")

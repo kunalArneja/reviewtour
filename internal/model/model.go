@@ -31,9 +31,12 @@ type Tour struct {
 	HeadSHA     string    `json:"head_sha"`
 	BaseRef     string    `json:"base_ref"`
 	GeneratedAt time.Time `json:"generated_at"`
-	Body        string    `json:"body"`     // raw PR body; rendered escaped, never as HTML
-	Tickets     []string  `json:"tickets"`  // ticket keys or issue links found in title and body
-	Manifest    string    `json:"manifest"` // where the reading order came from: "pr-body", "file", or "generated"
+	Body        string    `json:"body"`                   // raw PR body; rendered escaped, never as HTML
+	Tickets     []string  `json:"tickets"`                // ticket keys or issue links found in title and body
+	Manifest    string    `json:"manifest"`               // where the reading order came from: "pr-body", "file", or "generated"
+	PlainTitle  string    `json:"plain_title,omitempty"`  // from the manifest
+	Summary     string    `json:"summary,omitempty"`      // plain-language summary from the manifest; written, not derived
+	LooseClaims []string  `json:"loose_claims,omitempty"` // claims that name no code in any step
 	Layers      []Layer   `json:"layers"`
 	Claims      []Claim   `json:"claims"`
 	NotChecked  []string  `json:"not_checked"` // what this record does not establish; always non-empty
@@ -50,8 +53,10 @@ type Layer struct {
 	Prompt    string       `json:"prompt"` // one-line focus for the reviewer (a short focused prompt beats a checklist)
 	Risk      string       `json:"risk"`
 	RiskWhy   []string     `json:"risk_why"`
-	Kind      string       `json:"kind"` // contract, code, test, config, docs, generated, unassigned
-	DependsOn []string     `json:"depends_on,omitempty"`
+	Kind      string       `json:"kind"`                 // contract, code, test, config, docs, generated, unassigned
+	Steps     []string     `json:"steps,omitempty"`      // pseudo-code from the manifest; written, not derived
+	Claims    []string     `json:"claims,omitempty"`     // IDs of the claims whose named code is mostly here
+	StackedOn string       `json:"stacked_on,omitempty"` // set when every file here has the same patch in that PR
 	Files     []FileChange `json:"files"`
 }
 
@@ -124,8 +129,8 @@ type Decisions struct {
 }
 
 // Decision is one recorded judgement. Target is "claim:<id>" or "layer:<id>".
-// Verdict is "agree", "dissent" or "unsure". A decision with Path and Line becomes a
-// review thread; the rest go into the review body.
+// Verdict is "agree", "dissent" or "unsure", or "comment" for a note on a line. A decision
+// with Path and Line becomes a review thread; the rest go into the review body.
 type Decision struct {
 	Target  string `json:"target"`
 	Verdict string `json:"verdict"`

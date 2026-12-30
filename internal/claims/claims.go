@@ -258,3 +258,57 @@ func namesToken(text, name string) bool {
 	re, err := regexp.Compile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_])`)
 	return err == nil && re.MatchString(text)
 }
+
+// Place puts each claim on the step whose changed lines name most of the code the claim names,
+// counting a name less the more steps it appears in. It sets Layer.Claims and returns the IDs
+// of claims that name no code in any step. Stacked layers are skipped: they are not this PR's.
+func Place(cs []model.Claim, layers []model.Layer) []string {
+	words := make([]map[string]bool, len(layers))
+	spread := map[string]int{}
+	for i, l := range layers {
+		words[i] = map[string]bool{}
+		if l.StackedOn != "" {
+			continue
+		}
+		for w := range identIndex(l.Files) {
+			words[i][w] = true
+			spread[w]++
+		}
+	}
+	var loose []string
+	for _, c := range cs {
+		best, bestScore := -1, 0.0
+		for i := range layers {
+			score := 0.0
+			for w := range namedCode(c.Text) {
+				if words[i][w] {
+					score += 1 / float64(spread[w])
+				}
+			}
+			if score > bestScore {
+				best, bestScore = i, score
+			}
+		}
+		if best < 0 {
+			loose = append(loose, c.ID)
+			continue
+		}
+		layers[best].Claims = append(layers[best].Claims, c.ID)
+	}
+	return loose
+}
+
+var codeSpan = regexp.MustCompile("`([^`]+)`")
+
+// namedCode is the set of identifiers inside a claim's backticks.
+func namedCode(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range codeSpan.FindAllStringSubmatch(text, -1) {
+		for _, w := range identWords.FindAllString(m[1], -1) {
+			if len(w) >= 4 && !trivial[strings.ToLower(w)] {
+				out[w] = true
+			}
+		}
+	}
+	return out
+}

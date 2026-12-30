@@ -46,13 +46,15 @@ Writes `.reviewtour/421/`:
 
 | file | what it is |
 |---|---|
-| `index.html` | the interactive page: layers, claims, not-checked, decisions |
+| `index.html` | the guided review: one step per screen, then what was not checked, then your decisions |
 | `summary.md` | the same as GitHub-flavoured Markdown, for a comment or a job summary |
 | `tour.json` | the review record; everything else is rendered from it |
 | `codetour.tour` | a VS Code CodeTour, pinned to the head commit |
 | `findings.rdjsonl` | reviewdog diagnostics for hidden content and protected files |
 
-Open `index.html`, read in order, tick or dissent per claim and per layer, add notes, then
+Open `index.html`. It shows one step at a time: the question to answer and how the code works on
+the left, the diff on the right. Choose **Looks right**, **Problem** or **Not sure**, click a line
+number to comment on that line, and move with the arrow keys. On the last screen, press
 **Export decisions** and:
 
 ```bash
@@ -75,6 +77,14 @@ Put a fenced `reviewtour` block in the PR body:
 ]}
 ```
 ````
+
+A manifest can also carry the explanations the page shows. `title` and `summary` go at the top
+level; each layer takes a `question` and `steps` (short pseudo-code, indentation kept). This text
+is written, not derived from the code, and the page says so. Without it, each step shows a generic
+question for its kind of file. Pass a file with `--manifest FILE` to use your own.
+
+For a stacked PR, add `--stacked-on owner/repo#n`. Files whose patch is identical in that PR move to
+an optional last step; anything that differs stays in the review.
 
 Exact paths win over globs across layers. Files the manifest does not place land in a final
 "Unassigned" layer and are named under "Not checked".

@@ -22,6 +22,9 @@ gh api ─▶ pr.Raw ─▶ hidden.Scan ─▶ layer.{FromManifest|Generate} ─
 | "Not checked" is mandatory and first-class | The only controlled experiment shows AI findings narrow where reviewers look | A findings-only summary |
 | Cosmetic never escalates, except always-protected | `docs/auth.md` is prose; `CLAUDE.md` from a PR head is an attack surface | Path keyword matching alone |
 | Manifest is data from the PR body, config is from the reviewer's cwd | A PR may order its reading; it may not change how it is judged | Reading `.reviewtour.json` from the head |
+| One step per screen, one decision per step | The first page listed 30 claims and every diff at once, and its first real reviewer called it "almost GitHub" and "not intuitive at all" | A single page with a claims table; a decision per claim |
+| Explanations come from the manifest and are labelled as unchecked | Generic questions do not help a reader understand a change; a model inside `build` would make the page unreproducible | Generating prose in `build` |
+| Stacked files are set aside only when the patch is identical | Half of a stacked PR can belong to its base; the author's word for it is not enough | A manifest field that marks files as "reviewed elsewhere" |
 | Pending review, never submitted | The human is accountable; the tool should leave a trail, not a verdict | Auto-approve on green |
 | Decisions keyed by head SHA, publish refuses a stale head | Ticks against commits that no longer exist are not a review | Free-floating notes |
 | Go, stdlib only, `gh` for auth | One binary, no token handling, precompiled `gh` extension later | Python package, GitHub App |

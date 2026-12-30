@@ -17,7 +17,7 @@ import (
 // Build returns the list for a record whose layers, claims and checks are already set.
 func Build(t *model.Tour, allFiles []model.FileChange, rules *risk.Rules, cfg config.Config, manifestProblems []string) []string {
 	var out []string
-	out = append(out, "reviewtour ran no tests, no mutants and no model on this change; every status above comes from the diff, the PR description and the head commit's checks.")
+	out = append(out, "reviewtour ran no tests and no AI review. Everything here comes from the diff, the PR description and the CI results.")
 
 	var generated, nopatch, oversized []string
 	for _, f := range allFiles {
@@ -95,6 +95,14 @@ func Build(t *model.Tour, allFiles []model.FileChange, rules *risk.Rules, cfg co
 		if l.Kind == "unassigned" {
 			out = append(out, fmt.Sprintf("The author's reading order left %d file(s) unplaced; they are in the last layer.", len(l.Files)))
 		}
+	}
+	for _, l := range t.Layers {
+		if l.StackedOn != "" {
+			out = append(out, fmt.Sprintf("%d file(s) are set aside because their patch is identical in %s. They still merge with this PR if %s has not merged first.", len(l.Files), l.StackedOn, l.StackedOn))
+		}
+	}
+	if t.Manifest != "generated" {
+		out = append(out, "The summary, questions and \"how it works\" text were written by whoever wrote the reading order. Nothing checked them against the code.")
 	}
 	out = append(out, manifestProblems...)
 	if t.Manifest == "generated" {
