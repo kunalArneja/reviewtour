@@ -1,0 +1,191 @@
+// Package claims turns the PR description into checkable statements and tags each one.
+// A claim is "proven" only when executed evidence supports it: a named test that the diff
+// adds or changes and that the head's checks ran green, or a green check it names.
+// "Asserted" means nothing found either way; it is not "wrong". "Unverifiable" marks the
+// statements no test can establish, which can only be not contradicted.
+package claims
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/kunalarneja/reviewtour/internal/model"
+)
+
+var (
+	bullet         = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+(.*)$`)
+	heading        = regexp.MustCompile(`^\s*#{1,6}\s`)
+	fenceLine      = regexp.MustCompile("^\\s*```")
+	testIdent      = regexp.MustCompile(`\b(Test[A-Z]\w+|test_\w+|it\(\s*['"][^'"]+['"])`)
+	ticketOrURL    = regexp.MustCompile(`https?://\S+`)
+	unverifiableRe = regexp.MustCompile(`(?i)\b(no (behaviou?r|functional|user[- ]facing|visible) change|backwards?[- ]compatible|refactor(ing)? only|pure refactor|should (work|be fine|not affect)|no impact|safe to (merge|deploy)|drop[- ]in replacement|cosmetic only|no-op)\b`)
+	testsPassRe    = regexp.MustCompile(`(?i)\b(all )?(tests?|ci|checks?|build|lint(ers?)?|pipeline)\b.*\b(pass(es|ed|ing)?|green|succeed(s|ed)?|clean)\b|\bgreen (ci|build)\b`)
+)
+
+// Extract splits the body into candidate claims: bullet items and sentences of ordinary
+// paragraphs, skipping headings, fenced code, link-only lines and HTML comments.
+func Extract(body string) []string {
+	body = regexp.MustCompile(`(?s)<!--.*?-->`).ReplaceAllString(body, " ")
+	var out []string
+	inFence := false
+	for _, line := range strings.Split(body, "\n") {
+		if fenceLine.MatchString(line) {
+			inFence = !inFence
+			continue
+		}
+		if inFence || heading.MatchString(line) || strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "|") { // table row
+			continue
+		}
+		text := line
+		if m := bullet.FindStringSubmatch(line); m != nil {
+			text = m[1]
+		}
+		for _, s := range splitSentences(text) {
+			s = strings.TrimSpace(ticketOrURL.ReplaceAllString(s, ""))
+			s = strings.Trim(s, " .:;")
+			if len(s) < 12 || len(strings.Fields(s)) < 3 {
+				continue
+			}
+			out = append(out, s)
+		}
+	}
+	if len(out) > 40 {
+		out = out[:40]
+	}
+	return out
+}
+
+// Tag classifies each claim against the diff and the head's checks.
+func Tag(texts []string, files []model.FileChange, checks []model.Check) []model.Claim {
+	added := addedTests(files)
+	green := map[string]model.Check{}
+	allGreen := len(checks) > 0
+	for _, c := range checks {
+		if c.Conclusion == "success" {
+			green[strings.ToLower(c.Name)] = c
+		} else {
+			allGreen = false
+		}
+	}
+	var out []model.Claim
+	for i, t := range texts {
+		c := model.Claim{ID: fmt.Sprintf("C%d", i+1), Text: t}
+		switch {
+		case unverifiableRe.MatchString(t):
+			c.Status = model.Unverifiable
+			c.Reason = "A statement of this shape cannot be proven by a test; it can only be not contradicted."
+		default:
+			var ev []model.Evidence
+			for _, id := range testIdent.FindAllString(t, -1) {
+				if p, ok := added[id]; ok {
+					ev = append(ev, model.Evidence{Kind: "test", Ref: id, Result: "added or changed in " + p})
+				}
+			}
+			for name, chk := range green {
+				if name != "" && strings.Contains(strings.ToLower(t), name) {
+					ev = append(ev, model.Evidence{Kind: "check", Ref: chk.Name, URL: chk.URL, Result: "success"})
+				}
+			}
+			if testsPassRe.MatchString(t) {
+				if allGreen {
+					for _, chk := range checks {
+						ev = append(ev, model.Evidence{Kind: "check", Ref: chk.Name, URL: chk.URL, Result: chk.Conclusion})
+					}
+				} else {
+					c.Reason = "Says the checks pass, but not every check on the head commit concluded success."
+				}
+			}
+			ev = dedupe(ev)
+			if len(ev) > 0 {
+				// A named test proves something only if the checks that run it are green.
+				if hasTest(ev) && !allGreen {
+					c.Status = model.Asserted
+					c.Reason = "Names a test the diff touches, but the head's checks are not all green, so the test is not known to have passed."
+				} else {
+					c.Status = model.Proven
+					c.Reason = "Executed evidence found on the head commit."
+				}
+				c.Evidence = ev
+			} else {
+				c.Status = model.Asserted
+				if c.Reason == "" {
+					c.Reason = "No test, check or run on the head commit supports or contradicts this."
+				}
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func hasTest(ev []model.Evidence) bool {
+	for _, e := range ev {
+		if e.Kind == "test" {
+			return true
+		}
+	}
+	return false
+}
+
+// addedTests maps test identifiers that appear on added lines to the file that holds them.
+func addedTests(files []model.FileChange) map[string]string {
+	out := map[string]string{}
+	for _, f := range files {
+		for _, line := range strings.Split(f.Patch, "\n") {
+			if !strings.HasPrefix(line, "+") {
+				continue
+			}
+			for _, id := range testIdent.FindAllString(line, -1) {
+				out[id] = f.Path
+			}
+		}
+	}
+	return out
+}
+
+func splitSentences(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if (s[i] == '.' || s[i] == '!' || s[i] == '?') && i+1 < len(s) && s[i+1] == ' ' {
+			out = append(out, s[start:i+1])
+			start = i + 2
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// Summary counts by status, for the header line.
+func Summary(cs []model.Claim) string {
+	n := map[string]int{}
+	for _, c := range cs {
+		n[c.Status]++
+	}
+	keys := []string{model.Proven, model.Asserted, model.Unverifiable}
+	parts := make([]string, 0, 3)
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%d %s", n[k], k))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func dedupe(ev []model.Evidence) []model.Evidence {
+	seen := map[string]bool{}
+	out := ev[:0]
+	for _, e := range ev {
+		k := e.Kind + "\x00" + e.Ref
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, e)
+	}
+	return out
+}

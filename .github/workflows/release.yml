@@ -1,0 +1,17 @@
+# Precompiled binaries for `gh extension install`. The extension repo must be named
+# gh-reviewtour; this workflow is kept here so the mirror repo is a one-file copy.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cli/gh-extension-precompile@v2
+        with:
+          go_version_file: go.mod
+          build_script_override: scripts/build-release.sh

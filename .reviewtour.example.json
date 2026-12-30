@@ -1,0 +1,8 @@
+{
+  "always_protected": ["(^|/)(CLAUDE|AGENTS|GEMINI)\\.md$", "(^|/)\\.(claude|agents|codex|cursor)/", "(^|/)\\.github/workflows/"],
+  "protected": ["(^|/)(auth|iam|permission|permissions)(/|\\.|_|-)", "(^|/)(migrations?|schema)(/|\\.|_|-)", "\\.sql$", "(^|/)(go\\.mod|package\\.json|package-lock\\.json)$"],
+  "cosmetic": ["\\.(md|rst|txt)$", "(^|/)docs?/"],
+  "generated": ["(^|/)(vendor|node_modules|dist)/", "\\.(min\\.js|pb\\.go|snap)$"],
+  "max_patch_lines": 1500,
+  "ticket_pattern": "\\b[A-Z][A-Z0-9]{1,9}-\\d{1,6}\\b"
+}

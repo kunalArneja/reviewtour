@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/out/
+*.html
+!testdata/**/*.html
+.reviewtour/
+/.claude/

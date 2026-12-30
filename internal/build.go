@@ -1,0 +1,116 @@
+// Package internal assembles a Tour from a raw pull request. It is the one place the
+// pipeline order lives: hidden-content scan, layers (manifest or generated), claims,
+// risk, not-checked.
+package internal
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"time"
+
+	"github.com/kunalarneja/reviewtour/internal/claims"
+	"github.com/kunalarneja/reviewtour/internal/config"
+	"github.com/kunalarneja/reviewtour/internal/hidden"
+	"github.com/kunalarneja/reviewtour/internal/layer"
+	"github.com/kunalarneja/reviewtour/internal/model"
+	"github.com/kunalarneja/reviewtour/internal/notchecked"
+	"github.com/kunalarneja/reviewtour/internal/pr"
+	"github.com/kunalarneja/reviewtour/internal/risk"
+)
+
+// Options for Build.
+type Options struct {
+	Config       config.Config
+	ManifestPath string // reviewer-supplied manifest file; wins over a PR-body block
+	Now          time.Time
+}
+
+// Build runs the pipeline.
+func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
+	rules, err := risk.Compile(opt.Config)
+	if err != nil {
+		return nil, err
+	}
+	if opt.Now.IsZero() {
+		opt.Now = time.Now()
+	}
+	t := &model.Tour{Repo: raw.Repo, Number: raw.Number, Title: raw.Title, URL: raw.URL, Author: raw.Author,
+		HeadSHA: raw.HeadSHA, BaseRef: raw.BaseRef, GeneratedAt: opt.Now, Body: raw.Body, Checks: raw.Checks}
+
+	files := make([]model.FileChange, len(raw.Files))
+	copy(files, raw.Files)
+	for i := range files {
+		pr.SplitHunks(&files[i])
+		t.Stats.Files++
+		t.Stats.Additions += files[i].Additions
+		t.Stats.Deletions += files[i].Deletions
+	}
+
+	t.Hidden = append(t.Hidden, hidden.Scan("body", raw.Body)...)
+	for _, f := range files {
+		t.Hidden = append(t.Hidden, hidden.Scan(f.Path, f.Patch)...)
+	}
+
+	if re, err := regexp.Compile(opt.Config.TicketPattern); err == nil {
+		seen := map[string]bool{}
+		for _, m := range re.FindAllString(raw.Title+"\n"+raw.Body, -1) {
+			if !seen[m] {
+				seen[m] = true
+				t.Tickets = append(t.Tickets, m)
+			}
+		}
+		sort.Strings(t.Tickets)
+	}
+
+	var manifestProblems []string
+	var m layer.Manifest
+	haveManifest := false
+	switch {
+	case opt.ManifestPath != "":
+		raw, err := os.ReadFile(opt.ManifestPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := jsonUnmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("%s: %w", opt.ManifestPath, err)
+		}
+		haveManifest, t.Manifest = true, "file"
+	default:
+		var found bool
+		m, found, err = layer.ParseManifestFromBody(raw.Body)
+		if found && err != nil {
+			manifestProblems = append(manifestProblems, err.Error())
+		} else if found {
+			haveManifest, t.Manifest = true, "pr-body"
+		}
+	}
+	if haveManifest {
+		layers, problems, err := layer.FromManifest(m, files, rules)
+		manifestProblems = append(manifestProblems, problems...)
+		if err != nil {
+			manifestProblems = append(manifestProblems, err.Error()+"; reading order generated instead")
+			haveManifest = false
+		} else {
+			t.Layers = layers
+		}
+	}
+	if !haveManifest {
+		t.Layers = layer.Generate(files, rules)
+		t.Manifest = "generated"
+	}
+
+	t.Claims = claims.Tag(claims.Extract(raw.Body), files, raw.Checks)
+	t.NotChecked = notchecked.Build(t, files, rules, opt.Config, manifestProblems)
+
+	for li := range t.Layers {
+		for fi := range t.Layers[li].Files {
+			f := &t.Layers[li].Files[fi]
+			if n := countLines(f.Patch); n > opt.Config.MaxPatchLines {
+				f.Patch = truncate(f.Patch, opt.Config.MaxPatchLines) + fmt.Sprintf("\n… %d more lines not shown; open the file in the PR.", n-opt.Config.MaxPatchLines)
+			}
+		}
+	}
+	return t, nil
+}
