@@ -27,6 +27,9 @@ type Config struct {
 	MaxPatchLines int `json:"max_patch_lines"`
 	// TicketPattern: regular expression for ticket keys in the title and body.
 	TicketPattern string `json:"ticket_pattern"`
+	// IgnoreChecks: check names matching these are dropped before tagging and listed under
+	// "not checked" as ignored by configuration (for workflows that never run on feature branches).
+	IgnoreChecks []string `json:"ignore_checks"`
 }
 
 // Default is what applies when no .reviewtour.json exists in the working directory.
@@ -93,6 +96,9 @@ func Load(path string) (Config, error) {
 	}
 	if over.TicketPattern != "" {
 		cfg.TicketPattern = over.TicketPattern
+	}
+	if len(over.IgnoreChecks) > 0 {
+		cfg.IgnoreChecks = over.IgnoreChecks
 	}
 	return cfg, nil
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kunalarneja/reviewtour/internal/claims"
@@ -37,7 +38,15 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 		opt.Now = time.Now()
 	}
 	t := &model.Tour{Repo: raw.Repo, Number: raw.Number, Title: raw.Title, URL: raw.URL, Author: raw.Author,
-		HeadSHA: raw.HeadSHA, BaseRef: raw.BaseRef, GeneratedAt: opt.Now, Body: raw.Body, Checks: raw.Checks}
+		HeadSHA: raw.HeadSHA, BaseRef: raw.BaseRef, GeneratedAt: opt.Now, Body: raw.Body}
+	var ignored []string
+	for _, c := range raw.Checks {
+		if matchesAny(opt.Config.IgnoreChecks, c.Name) {
+			ignored = append(ignored, c.Name)
+			continue
+		}
+		t.Checks = append(t.Checks, c)
+	}
 
 	files := make([]model.FileChange, len(raw.Files))
 	copy(files, raw.Files)
@@ -101,8 +110,12 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 		t.Manifest = "generated"
 	}
 
-	t.Claims = claims.Tag(claims.Extract(raw.Body), files, raw.Checks)
+	t.Claims = claims.Tag(claims.Extract(raw.Body), files, t.Checks)
 	t.NotChecked = notchecked.Build(t, files, rules, opt.Config, manifestProblems)
+	if len(ignored) > 0 {
+		sort.Strings(ignored)
+		t.NotChecked = append(t.NotChecked, fmt.Sprintf("%d check(s) ignored by .reviewtour.json and not used as evidence: %s", len(ignored), strings.Join(ignored, ", ")))
+	}
 
 	for li := range t.Layers {
 		for fi := range t.Layers[li].Files {
@@ -113,4 +126,13 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 		}
 	}
 	return t, nil
+}
+
+func matchesAny(pats []string, s string) bool {
+	for _, p := range pats {
+		if re, err := regexp.Compile("(?i)" + p); err == nil && re.MatchString(s) {
+			return true
+		}
+	}
+	return false
 }

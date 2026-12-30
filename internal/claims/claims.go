@@ -23,6 +23,13 @@ var (
 	testsPassRe    = regexp.MustCompile(`(?i)\b(all )?(tests?|ci|checks?|build|lint(ers?)?|pipeline)\b.*\b(pass(es|ed|ing)?|green|succeed(s|ed)?|clean)\b|\bgreen (ci|build)\b`)
 )
 
+var (
+	mdLink      = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	boldLabel   = regexp.MustCompile(`^\*\*[^*]+\*\*[.:]?$`)
+	attribution = regexp.MustCompile(`(?i)(generated with|co-authored-by|signed-off-by)`)
+	codeIdent   = regexp.MustCompile("`([A-Za-z_][A-Za-z0-9_./:-]{2,})`")
+)
+
 // Extract splits the body into candidate claims: bullet items and sentences of ordinary
 // paragraphs, skipping headings, fenced code, link-only lines and HTML comments.
 func Extract(body string) []string {
@@ -44,6 +51,10 @@ func Extract(body string) []string {
 		if m := bullet.FindStringSubmatch(line); m != nil {
 			text = m[1]
 		}
+		text = mdLink.ReplaceAllString(text, "$1")
+		if boldLabel.MatchString(strings.TrimSpace(text)) || attribution.MatchString(text) {
+			continue
+		}
 		for _, s := range splitSentences(text) {
 			s = strings.TrimSpace(ticketOrURL.ReplaceAllString(s, ""))
 			s = strings.Trim(s, " .:;")
@@ -62,6 +73,7 @@ func Extract(body string) []string {
 // Tag classifies each claim against the diff and the head's checks.
 func Tag(texts []string, files []model.FileChange, checks []model.Check) []model.Claim {
 	added := addedTests(files)
+	index := identIndex(files)
 	green := map[string]model.Check{}
 	allGreen := len(checks) > 0
 	for _, c := range checks {
@@ -100,6 +112,13 @@ func Tag(texts []string, files []model.FileChange, checks []model.Check) []model
 				}
 			}
 			ev = dedupe(ev)
+			var located []model.Evidence
+			for _, m := range codeIdent.FindAllStringSubmatch(t, -1) {
+				if p, ok := index[m[1]]; ok {
+					located = append(located, model.Evidence{Kind: "file", Ref: p, Result: "names `" + m[1] + "`, which the diff touches"})
+				}
+			}
+			located = dedupe(located)
 			if len(ev) > 0 {
 				// A named test proves something only if the checks that run it are green.
 				if hasTest(ev) && !allGreen {
@@ -109,11 +128,16 @@ func Tag(texts []string, files []model.FileChange, checks []model.Check) []model
 					c.Status = model.Proven
 					c.Reason = "Executed evidence found on the head commit."
 				}
-				c.Evidence = ev
+				c.Evidence = append(ev, located...)
 			} else {
 				c.Status = model.Asserted
+				c.Evidence = located
 				if c.Reason == "" {
-					c.Reason = "No test, check or run on the head commit supports or contradicts this."
+					if len(located) > 0 {
+						c.Reason = "Nothing executed supports or contradicts this; the code it names is in the diff, so read it there."
+					} else {
+						c.Reason = "No test, check or run on the head commit supports or contradicts this."
+					}
 				}
 			}
 		}
@@ -189,3 +213,26 @@ func dedupe(ev []model.Evidence) []model.Evidence {
 	}
 	return out
 }
+
+// identIndex maps identifiers that appear on changed lines to the first file holding them.
+func identIndex(files []model.FileChange) map[string]string {
+	out := map[string]string{}
+	for _, f := range files {
+		for _, line := range strings.Split(f.Patch, "\n") {
+			if !strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "-") {
+				continue
+			}
+			for _, w := range identWords.FindAllString(line, -1) {
+				if _, seen := out[w]; !seen && len(w) > 2 {
+					out[w] = f.Path
+				}
+			}
+		}
+		base := f.Path[strings.LastIndex(f.Path, "/")+1:]
+		out[base] = f.Path
+		out[f.Path] = f.Path
+	}
+	return out
+}
+
+var identWords = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]{2,}`)

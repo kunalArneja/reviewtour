@@ -188,3 +188,24 @@ func TestTicketsAndStats(t *testing.T) {
 		t.Fatalf("stats %+v", tour.Stats)
 	}
 }
+
+func TestIgnoredChecksAreNotEvidence(t *testing.T) {
+	raw, err := pr.LoadFixture("../testdata/pr_rate_limit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.IgnoreChecks = []string{"^lint$"}
+	tour, err := Build(raw, Options{Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range tour.Checks {
+		if c.Name == "lint" {
+			t.Fatal("ignored check still present")
+		}
+	}
+	if !strings.Contains(strings.Join(tour.NotChecked, "\n"), "ignored by .reviewtour.json and not used as evidence: lint") {
+		t.Fatalf("not-checked must name the ignored check: %v", tour.NotChecked)
+	}
+}

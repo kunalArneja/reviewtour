@@ -83,6 +83,9 @@ Exact paths win over globs across layers. Files the manifest does not place land
 
 Rules are read from `.reviewtour.json` in the directory you run from, never from the PR. See
 `.reviewtour.example.json`. Defaults are in `internal/config/config.go`.
+`ignore_checks` drops check runs that never conclude on feature branches (deploy workflows
+filtered by branch) so they neither block a claim nor count as evidence; they are listed under
+"Not checked".
 
 ### Try it offline
 

@@ -210,8 +210,8 @@ func pkg(p, kind string) string {
 		return ""
 	}
 	parts := strings.Split(dir, "/")
-	if kind == "code" && len(parts) > 3 {
-		parts = parts[:3]
+	if len(parts) > 2 {
+		parts = parts[:2] // one layer per service or top-level package; deeper paths are read inside it
 	}
 	return strings.Join(parts, "/")
 }
