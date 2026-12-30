@@ -9,6 +9,7 @@ import (
 	"github.com/kunalarneja/reviewtour/internal/model"
 	"github.com/kunalarneja/reviewtour/internal/pr"
 	"github.com/kunalarneja/reviewtour/internal/render"
+	"github.com/kunalarneja/reviewtour/internal/risk"
 )
 
 func load(t *testing.T, name string) *model.Tour {
@@ -262,5 +263,17 @@ func TestStackedFilesAreSetAsideOnlyWhenIdentical(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tour.NotChecked, "\n"), "set aside") {
 		t.Error("not-checked must say files were set aside")
+	}
+}
+
+func TestCodeUnderDocsIsNotCosmetic(t *testing.T) {
+	rules, err := risk.Compile(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"dags/docs/readout.sql": model.RiskProtected, "docs/run.py": model.RiskNormal, "docs/guide.md": model.RiskCosmetic} {
+		if got, _ := rules.Tier([]model.FileChange{{Path: path, Status: "added"}}); got != want {
+			t.Errorf("%s: got %s, want %s", path, got, want)
+		}
 	}
 }

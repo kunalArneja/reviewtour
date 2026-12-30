@@ -52,7 +52,7 @@ func Default() Config {
 		},
 		Cosmetic: []string{
 			`\.(md|rst|txt|adoc)$`,
-			`(^|/)(docs?|doc)/`,
+			`(^|/)docs?/.*\.(png|jpe?g|gif|svg|pdf|html)$`, // not every file under docs/: SQL and scripts there still run
 			`(^|/)(CHANGELOG|LICENSE|NOTICE|CODEOWNERS)`,
 		},
 		Generated: []string{
