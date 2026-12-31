@@ -2,6 +2,7 @@
 name: review
 description: Open a guided review of a GitHub pull request in the user's browser with reviewtour. Use when the user asks to review a pull request with reviewtour, or wants to be walked through a pull request so they can review it themselves.
 argument-hint: <pull request link> [ticket or document links]
+allowed-tools: Bash(reviewtour review *) Bash(reviewtour doctor)
 ---
 
 # Open a guided review
@@ -10,8 +11,9 @@ The person does the review, in their browser. You only start it. The request: $A
 
 1. **Find the pull request.** You need its full GitHub link. If it wasn't given but this conversation is
    clearly about one pull request, use that one and say so. Otherwise ask.
-2. **Check that reviewtour is installed:** `command -v reviewtour || ls ~/.local/bin/reviewtour`. If it is
-   missing, show the user this command and ask before running it:
+2. **Check that everything is ready:** run `reviewtour doctor` on its own. If the command is not found, try
+   `~/.local/bin/reviewtour doctor` and use that path below. If it isn't there either, show the user this
+   command and ask before running it:
    `curl -fsSL https://raw.githubusercontent.com/kunalArneja/reviewtour/main/install.sh | sh`
 3. **Start it:**
 
@@ -26,7 +28,7 @@ The person does the review, in their browser. You only start it. The request: $A
      above all when you wrote the code.
    - Use `--stacked-on '#<number>'` if the pull request builds on another open one.
    - If your commands run in a sandbox, this one needs network access and permission to start the app.
-4. **If it fails,** run `reviewtour doctor` and tell the user what it says to fix. Signing in is theirs to do.
+4. **If something needs fixing,** tell the user what `doctor` says. Signing in is theirs to do.
 5. **Tell the user** that the review opens in their browser in a minute or two, and which links and notes
    you passed on. Then stop. Do not wait for it.
 
