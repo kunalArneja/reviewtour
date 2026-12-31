@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review {{.Repo}}#{{.Number}}</title>
+<style>
+:root{--bg:#f7f6f3;--fg:#1f2328;--mut:#66625a;--line:#dedad1;--card:#fff;--acc:#3451b2;--accbg:#eef1fb;--ok:#1a7f4b;--okbg:#e6f5ec;--warn:#8a5a00;--warnbg:#fdf3dc;--bad:#b42318;--badbg:#fdecea;--add:#e7f6ec;--del:#fcebe9;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e6e1;--mut:#a09c93;--line:#303238;--card:#1e2024;--acc:#9db1ff;--accbg:#232a40;--ok:#6fd19a;--okbg:#15301f;--warn:#e8b95a;--warnbg:#33280f;--bad:#ff8f85;--badbg:#3a1a17;--add:#16301f;--del:#3a1d1a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:76px}
+a{color:var(--acc)}h1,h2,h3,p{margin:0}button{font:inherit;color:inherit}
+code{font-family:var(--mono);font-size:.88em}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 24px;display:flex;gap:20px;align-items:center}
+.top .name{color:var(--mut);font-size:14px;white-space:nowrap}
+.dots{display:flex;gap:6px;flex:1}
+.dots button{flex:1;height:8px;border:0;border-radius:4px;background:var(--line);cursor:pointer;padding:0}
+.dots button.agree{background:var(--ok)}.dots button.dissent{background:var(--bad)}.dots button.unsure{background:var(--warn)}
+.dots button.here{outline:2px solid var(--acc);outline-offset:2px}
+.screen{display:none;padding:32px 24px;margin:0 auto}.screen.on{display:block}
+.narrow{max-width:760px}.narrow>*+*{margin-top:22px}
+h1{font-size:28px;line-height:1.25;text-wrap:balance}h2{font-size:23px;line-height:1.3;text-wrap:balance}h3{font-size:15px}
+.mut{color:var(--mut)}.small{font-size:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.box.bad{background:var(--badbg);border-color:var(--bad)}
+.map{list-style:none;margin:0;padding:0}.map.box{padding:4px 14px}
+.map button{display:flex;gap:14px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:13px 4px;cursor:pointer;align-items:baseline}
+.map li:first-child button{border-top:0}.map button:hover .t{text-decoration:underline}
+.map .i{color:var(--mut);width:18px;flex:none}.map .b{flex:1;min-width:0}.map .t{font-weight:600}.map .w{display:block;color:var(--mut);font-size:14px}
+.tag{font-size:13px;white-space:nowrap;color:var(--mut)}.tag.protected{color:var(--bad);font-weight:600}
+.step{max-width:1560px}
+.cols{display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr);gap:32px;align-items:start}
+.guide{position:sticky;top:62px;max-height:calc(100vh - 150px);overflow:auto;padding-right:6px}.guide>*+*{margin-top:18px}
+.how{font:13px/1.6 var(--mono);white-space:pre-wrap;margin:6px 0 0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.ask{background:var(--accbg);border-radius:10px;padding:14px 16px}.ask p{font-size:17px;font-weight:600;line-height:1.4;margin-top:2px}
+.choice{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+.choice button{padding:9px 6px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font-size:14px}
+.choice .on.agree{background:var(--okbg);border-color:var(--ok);color:var(--ok);font-weight:600}
+.choice .on.dissent{background:var(--badbg);border-color:var(--bad);color:var(--bad);font-weight:600}
+.choice .on.unsure{background:var(--warnbg);border-color:var(--warn);color:var(--warn);font-weight:600}
+textarea{width:100%;font-family:inherit;font-size:14px;line-height:1.45;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;min-height:40px;margin-top:8px}
+details>summary{cursor:pointer}
+.claims{margin:8px 0 0;padding:0;list-style:none;font-size:14px}.claims li{padding:8px 0;border-top:1px solid var(--line)}
+.st{font-size:13px;display:block}.st.proven{color:var(--ok)}.st.asserted{color:var(--warn)}.st.unverifiable{color:var(--mut)}
+.file{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}.file+.file{margin-top:14px}
+.file>summary{padding:10px 14px;font-size:14px}.file>summary b{font-weight:600}
+.diff{overflow-x:auto;border-top:1px solid var(--line);font:12.5px/1.6 var(--mono);padding:4px 0}
+.lines{min-width:max-content}
+.r{display:grid;grid-template-columns:52px 16px 1fr}
+.r .n{border:0;background:none;color:var(--mut);text-align:right;padding:0 10px 0 0;font:inherit;cursor:pointer;user-select:none}
+.r .n:hover{color:var(--acc);font-weight:700}.r .c{white-space:pre;tab-size:4;padding-right:16px}
+.r.add{background:var(--add)}.r.del{background:var(--del)}.r.hunk{color:var(--mut);padding:5px 0;border-top:1px dashed var(--line)}
+.r.hunk:first-child{border-top:0}
+.note{padding:6px 16px 10px 68px;max-width:760px;position:sticky;left:0}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 24px;display:flex;gap:12px;align-items:center;z-index:6}
+.bar .grow{flex:1;color:var(--mut);font-size:14px;min-width:0}
+.btn{padding:9px 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.btn.main{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+.btn:disabled{opacity:.4;cursor:default}
+ul.plain{margin:0;padding-left:20px}ul.plain li+li{margin-top:8px}
+pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);margin:10px 0 0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.guide{position:static;max-height:none}.top .name{display:none}.bar .grow{display:none}.bar{justify-content:space-between}}
+</style>
+</head>
+<body>
+<div class="top"><span class="name">{{.Repo}}#{{.Number}}</span><div class="dots" id="dots"></div></div>
+
+<section class="screen narrow" data-name="Start">
+  <h1>{{if .PlainTitle}}{{.PlainTitle}}{{else}}{{.Title}}{{end}}</h1>
+  {{if .Hidden}}<div class="box bad"><h3>This PR contains text you can't see on GitHub</h3>
+    <p class="small">Read these before you trust the description.</p>
+    <ul class="plain small">{{range .Hidden}}<li><code>{{.Where}}</code>: {{.Detail}}</li>{{end}}</ul></div>{{end}}
+  {{if .Summary}}<p style="font-size:18px">{{.Summary}}</p>{{end}}
+  <p>{{.ToReview}} {{if eq .ToReview 1}}step{{else}}steps{{end}}, {{.OwnFiles}} files, {{.OwnLines}} changed lines.
+  {{if .Stacked}}Another {{len .Stacked.Files}} files are identical in {{.Stacked.StackedOn}}, so they are set aside.{{end}}
+  {{if .Failed}}<strong>{{len .Failed}} CI checks failed:</strong> {{range $i,$c := .Failed}}{{if $i}}, {{end}}{{$c.Name}}{{end}}.{{else if .Running}}{{len .Running}} CI checks were still running.{{else if .Passed}}CI passed.{{else}}No CI result was found.{{end}}</p>
+  <div><ol class="map box">
+  {{range $i,$s := .Steps}}<li><button data-go="{{inc $i}}"><span class="i">{{inc $i}}</span><span class="b"><span class="t">{{$s.Title}}</span><span class="w">{{$s.Why}}</span></span>
+    {{if $s.StackedOn}}<span class="tag">Optional</span>{{else if ne $s.Risk "normal"}}<span class="tag {{$s.Risk}}">{{risk $s.Risk}}</span>{{end}}</button></li>{{end}}
+  </ol></div>
+  <details class="small"><summary>PR description</summary><pre class="raw">{{.Body}}</pre></details>
+  <p class="small mut">{{if .PlainTitle}}{{.Title}}. {{end}}At commit <code>{{slice .HeadSHA 0 9}}</code>. <a href="{{.URL}}">Open on GitHub</a></p>
+</section>
+
+{{range $i,$s := .Steps}}
+<section class="screen step" data-name="{{$s.Title}}"{{if not $s.StackedOn}} data-target="layer:{{$s.ID}}"{{end}}>
+ <div class="cols">
+  <div class="guide">
+    <div><h2>{{$s.Title}}</h2><p class="mut" style="margin-top:6px">{{$s.Why}}</p></div>
+    {{if $s.StackedOn}}<p>Nothing to decide here. Open a file only if you want the context.</p>
+    {{else}}<div class="ask"><span class="small mut">Question to answer</span><p>{{$s.Prompt}}</p>
+      <div class="choice"><button data-v="agree">Looks right</button><button data-v="dissent">Problem</button><button data-v="unsure">Not sure</button></div>
+      <textarea class="why" rows="2" aria-label="Note for this step" placeholder="Note (optional)"></textarea></div>
+    <p class="small mut">Click a line number to comment on that line.</p>{{end}}
+    {{if $s.Layer.Steps}}<div><h3>How it works</h3><div class="how">{{range $j,$l := $s.Layer.Steps}}{{if $j}}
+{{end}}{{$l}}{{end}}</div></div>{{end}}
+    {{if $s.RiskWhy}}<details class="small"><summary>Why read closely</summary><ul class="plain">{{range $s.RiskWhy}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+    {{if $s.ClaimList}}<details class="small"><summary>What the PR description says about this ({{len $s.ClaimList}})</summary>
+      <ul class="claims">{{range $s.ClaimList}}<li>{{.Text}}<span class="st {{.Status}}">{{status .Status}}</span></li>{{end}}</ul></details>{{end}}
+  </div>
+  <div>
+  {{range $s.Views}}<details class="file" data-path="{{.Path}}"{{if .Open}} open{{end}}><summary><b>{{base .Path}}</b> <span class="mut">{{if .Test}}test, {{end}}{{if ne .Status "modified"}}{{.Status}}, {{end}}+{{.Additions}} −{{.Deletions}} &nbsp;{{dir .Path}}</span></summary>
+    {{if .Rows}}<div class="diff"><div class="lines">{{range .Rows}}{{if eq .Class "hunk"}}<div class="r hunk"><span></span><span></span><span class="c">{{.Text}}</span></div>{{else}}<div class="r {{.Class}}">{{if .New}}<button class="n" data-l="{{.New}}" tabindex="-1">{{.New}}</button>{{else}}<span></span>{{end}}<span>{{.Sign}}</span><span class="c">{{.Text}}</span></div>{{end}}{{end}}</div></div>
+    {{else}}<p class="small mut" style="padding:10px 14px">GitHub gave no readable diff for this file. Open it on GitHub.</p>{{end}}
+  </details>{{end}}
+  </div>
+ </div>
+</section>
+{{end}}
+
+<section class="screen narrow" data-name="Not checked">
+  <h2>What this page didn't check</h2>
+  <p>This page read the diff, the description and the CI results. It did not run the code.</p>
+  <div class="box"><ul class="plain">{{range .NotChecked}}<li>{{.}}</li>{{end}}</ul></div>
+  {{if .Loose}}<details><summary>Statements in the description that point at no code ({{len .Loose}})</summary>
+    <ul class="claims">{{range .Loose}}<li>{{.Text}}<span class="st {{.Status}}">{{status .Status}}</span></li>{{end}}</ul></details>{{end}}
+</section>
+
+<section class="screen narrow" data-name="Finish">
+  <h2>Your review</h2>
+  <div id="sum"></div>
+  <div><button class="btn main" id="export">Export decisions</button> <button class="btn" id="reset">Start over</button></div>
+  <p class="small mut">The export is a file. <code>reviewtour publish</code> turns it into a pending review on GitHub that only you can see until you submit it.</p>
+</section>
+
+<div class="bar"><button class="btn" id="back">Back</button><span class="grow" id="where"></span><button class="btn main" id="next">Next</button></div>
+
+<script>
+(function(){
+  var M = {{.Meta}};
+  var KEY = 'reviewtour:' + M.repo + '#' + M.number + '@' + M.head_sha + ':' + M.shape;
+  var $ = function(id){ return document.getElementById(id); };
+  var screens = [].slice.call(document.querySelectorAll('.screen')), at = 0, S;
+  try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
+  S.steps = S.steps || {}; S.lines = S.lines || {};
+  var VERB = {agree:'Looks right', dissent:'Problem', unsure:'Not sure'};
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} paint(); }
+  function el(tag, text, cls){ var e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+
+  screens.forEach(function(s, i){
+    var b = el('button'); b.title = s.dataset.name; b.setAttribute('aria-label', 'Go to ' + s.dataset.name);
+    b.onclick = function(){ go(i); }; $('dots').appendChild(b);
+  });
+  document.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ go(+b.dataset.go); }; });
+
+  function go(i){ at = Math.max(0, Math.min(screens.length - 1, i)); if (location.hash !== '#' + at) history.replaceState(null, '', '#' + at); paint(); scrollTo(0, 0); }
+  function paint(){
+    screens.forEach(function(s, i){
+      s.classList.toggle('on', i === at);
+      var d = S.steps[s.dataset.target] || {};
+      $('dots').children[i].className = (d.verdict || '') + (i === at ? ' here' : '');
+      s.querySelectorAll('.choice button').forEach(function(b){ b.className = d.verdict === b.dataset.v ? 'on ' + b.dataset.v : ''; b.setAttribute('aria-pressed', d.verdict === b.dataset.v); });
+    });
+    $('back').disabled = at === 0; $('next').style.visibility = at === screens.length - 1 ? 'hidden' : 'visible';
+    $('next').textContent = at === 0 ? 'Start' : 'Next';
+    $('where').textContent = at + 1 < screens.length ? 'Next: ' + screens[at + 1].dataset.name : '';
+    if (at === screens.length - 1) summary();
+  }
+  function summary(){
+    var box = $('sum'); box.textContent = '';
+    var list = el('ul', '', 'map box');
+    screens.forEach(function(s, i){
+      if (!s.dataset.target) return;
+      var d = S.steps[s.dataset.target] || {}, li = el('li'), b = el('button'), body = el('span', '', 'b');
+      body.appendChild(el('span', s.dataset.name, 't')); if (d.note) body.appendChild(el('span', d.note, 'w'));
+      b.appendChild(body); b.appendChild(el('span', VERB[d.verdict] || 'Not decided', 'tag')); b.onclick = function(){ go(i); };
+      li.appendChild(b); list.appendChild(li);
+    });
+    box.appendChild(list);
+    var n = Object.keys(S.lines).filter(function(k){ return S.lines[k].trim(); }).length;
+    var p = el('p', n ? n + (n === 1 ? ' line comment.' : ' line comments.') : 'No line comments.', 'mut'); p.style.marginTop = '12px'; box.appendChild(p);
+  }
+
+  screens.forEach(function(s){
+    var t = s.dataset.target; if (!t) return;
+    var note = s.querySelector('.why'); note.value = (S.steps[t] || {}).note || '';
+    note.oninput = function(){ (S.steps[t] = S.steps[t] || {}).note = note.value; save(); };
+    s.querySelectorAll('.choice button').forEach(function(b){ b.onclick = function(){ var d = S.steps[t] = S.steps[t] || {}; d.verdict = d.verdict === b.dataset.v ? '' : b.dataset.v; save(); if (d.verdict === 'dissent' && !note.value) note.focus(); }; });
+  });
+
+  function openNote(btn, focus){
+    var row = btn.parentNode, key = btn.closest('.file').dataset.path + ':' + btn.dataset.l, next = row.nextElementSibling;
+    if (next && next.className === 'note') { next.firstChild.focus(); return; }
+    var wrap = el('div', '', 'note'), ta = el('textarea'); ta.placeholder = 'Comment on line ' + btn.dataset.l; ta.value = S.lines[key] || '';
+    ta.oninput = function(){ S.lines[key] = ta.value; save(); };
+    ta.onblur = function(){ if (!ta.value.trim()) { delete S.lines[key]; save(); wrap.remove(); } };
+    wrap.appendChild(ta); row.after(wrap); if (focus) ta.focus();
+  }
+  document.querySelectorAll('.n').forEach(function(b){
+    b.onclick = function(){ openNote(b, true); };
+    if (S.lines[b.closest('.file').dataset.path + ':' + b.dataset.l]) openNote(b, false);
+  });
+
+  $('back').onclick = function(){ go(at - 1); }; $('next').onclick = function(){ go(at + 1); };
+  document.addEventListener('keydown', function(e){
+    if (/TEXTAREA|INPUT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'j') go(at + 1);
+    if (e.key === 'ArrowLeft' || e.key === 'k') go(at - 1);
+  });
+  window.addEventListener('hashchange', function(){ go(+location.hash.slice(1) || 0); });
+
+  function decisions(){
+    var items = [];
+    screens.forEach(function(s){ var t = s.dataset.target, d = S.steps[t]; if (t && d && (d.verdict || d.note)) items.push({target:t, verdict:d.verdict || 'unsure', note:d.note || ''}); });
+    Object.keys(S.lines).forEach(function(k){ if (!S.lines[k].trim()) return; var c = k.lastIndexOf(':'); items.push({target:'line:' + k, verdict:'comment', note:S.lines[k], path:k.slice(0, c), line:+k.slice(c + 1)}); });
+    return {repo:M.repo, number:M.number, head_sha:M.head_sha, items:items};
+  }
+  window.reviewtourDecisions = decisions;
+  $('export').onclick = function(){
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(decisions(), null, 2)], {type:'application/json'}));
+    a.download = 'reviewtour-decisions-' + M.number + '.json'; a.click();
+  };
+  $('reset').onclick = function(){ if (confirm('Clear every decision and comment for this commit?')) { localStorage.removeItem(KEY); location.hash = ''; location.reload(); } };
+  go(+location.hash.slice(1) || 0);
+})();
+</script>
+</body>
+</html>
