@@ -25,7 +25,11 @@ gh api ─▶ pr.Raw ─▶ hidden.Scan ─▶ layer.{FromManifest|Generate} ─
 | One step per screen, one decision per step | The first page listed 30 claims and every diff at once, and its first real reviewer called it "almost GitHub" and "not intuitive at all" | A single page with a claims table; a decision per claim |
 | Explanations come from the manifest and are labelled as unchecked | Generic questions do not help a reader understand a change; a model inside `build` would make the page unreproducible | Generating prose in `build` |
 | Stacked files are set aside only when the patch is identical | Half of a stacked PR can belong to its base; the author's word for it is not enough | A manifest field that marks files as "reviewed elsewhere" |
-| Pending review, never submitted | The human is accountable; the tool should leave a trail, not a verdict | Auto-approve on green |
+| Local app over the user's own `claude` and `gh` | No hosting, no keys to store, code goes only where the user already sends it | A hosted service; calling an API with a stored key |
+| Two Claude calls, one with tools and one with the PR | A PR is untrusted text; it must not reach anything that can read private documents | One call with both |
+| Files per commit instead of a database | Work can be read, copied and deleted by hand, and an older version is never overwritten | SQLite |
+| Step titles are checked before sending | Step numbers are positions; a rebuilt tour could put a note under another step | Matching by number |
+| Pending review, submitted only by a person | The human is accountable; the tool should leave a trail, not a verdict | Auto-approve on green |
 | Decisions keyed by head SHA, publish refuses a stale head | Ticks against commits that no longer exist are not a review | Free-floating notes |
 | Go, stdlib only, `gh` for auth | One binary, no token handling, precompiled `gh` extension later | Python package, GitHub App |
 

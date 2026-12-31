@@ -7,19 +7,24 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/kunalarneja/reviewtour/internal"
+	"github.com/kunalarneja/reviewtour/internal/brain"
 	"github.com/kunalarneja/reviewtour/internal/config"
 	"github.com/kunalarneja/reviewtour/internal/model"
 	"github.com/kunalarneja/reviewtour/internal/pr"
 	"github.com/kunalarneja/reviewtour/internal/publish"
 	"github.com/kunalarneja/reviewtour/internal/render"
+	"github.com/kunalarneja/reviewtour/internal/server"
 )
 
 var version = "dev"
@@ -33,6 +38,8 @@ func main() {
 	switch os.Args[1] {
 	case "build":
 		err = build(os.Args[2:])
+	case "ui":
+		err = ui(os.Args[2:])
 	case "publish":
 		err = doPublish(os.Args[2:])
 	case "version":
@@ -51,11 +58,35 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
+  reviewtour ui [--dir ~/reviewtour] [--port 7420] [--model NAME] [--no-open]
+      opens the app: paste a PR link, review it, send the review to GitHub
   reviewtour build <pr-url|owner/repo#n|n> [--out DIR] [--manifest FILE] [--stacked-on PR] [--fixture FILE] [--config FILE]
       writes DIR/index.html, DIR/summary.md, DIR/tour.json, DIR/codetour.tour, DIR/findings.rdjsonl
   reviewtour publish <decisions.json> [--tour DIR/tour.json] [--dry-run]
       creates a PENDING review under your gh token from the decisions you exported; you submit it in GitHub
   reviewtour version`)
+}
+
+func ui(args []string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	dir := fs.String("dir", filepath.Join(home, "reviewtour"), "folder that holds every review")
+	port := fs.Int("port", 7420, "local port; 0 picks a free one")
+	name := fs.String("model", "", "Claude model to use (default: your Claude default)")
+	noOpen := fs.Bool("no-open", false, "do not open the browser")
+	if err := fs.Parse(flagsFirst(args)); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	store, err := server.Open(ctx, *dir, brain.Claude{Model: *name})
+	if err != nil {
+		return err
+	}
+	return server.New(store).Run(ctx, *port, !*noOpen)
 }
 
 func build(args []string) error {
@@ -157,19 +188,25 @@ func doPublish(args []string) error {
 	if err := json.Unmarshal(raw, &t); err != nil {
 		return err
 	}
-	if t.HeadSHA != d.HeadSHA {
-		return fmt.Errorf("decisions are for %s but %s is for %s", d.HeadSHA, *tourPath, t.HeadSHA)
+	if err := publish.Check(d, &t); err != nil {
+		return err
 	}
 	body := publish.Body(d, &t)
 	if *dry {
 		fmt.Print(body)
+		for _, l := range publish.Lines(d) {
+			fmt.Printf("\nComment on %s:%d\n%s\n", l.Path, l.Line, l.Note)
+		}
 		return nil
 	}
 	head, err := pr.HeadSHA(d.Repo, d.Number)
 	if err != nil {
 		return err
 	}
-	url, err := publish.Pending(d, body, head)
+	if err := publish.Fresh(d, head); err != nil {
+		return err
+	}
+	url, err := publish.Post(d, body, false)
 	if err != nil {
 		return err
 	}
@@ -185,7 +222,7 @@ func flagsFirst(args []string) []string {
 		a := args[i]
 		if strings.HasPrefix(a, "-") {
 			flags = append(flags, a)
-			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") && a != "--dry-run" {
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") && a != "--dry-run" && a != "--no-open" {
 				i++
 				flags = append(flags, args[i])
 			}

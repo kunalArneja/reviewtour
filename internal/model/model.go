@@ -133,6 +133,7 @@ type Decisions struct {
 // with Path and Line becomes a review thread; the rest go into the review body.
 type Decision struct {
 	Target  string `json:"target"`
+	Title   string `json:"title,omitempty"` // the step's title when it was decided
 	Verdict string `json:"verdict"`
 	Note    string `json:"note,omitempty"`
 	Path    string `json:"path,omitempty"`

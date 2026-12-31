@@ -7,30 +7,58 @@ import (
 	"github.com/kunalarneja/reviewtour/internal/model"
 )
 
-func TestBodyOrdersDissentFirstAndCarriesNotChecked(t *testing.T) {
-	tour := &model.Tour{
-		Claims:     []model.Claim{{ID: "C1", Status: model.Asserted, Text: "returns 429"}},
-		Layers:     []model.Layer{{ID: "L1", Risk: model.RiskProtected, Title: "Schema"}},
-		NotChecked: []string{"reviewtour ran no tests"},
-	}
-	d := &model.Decisions{HeadSHA: "abcdef0123456789", Items: []model.Decision{
-		{Target: "layer:L1", Verdict: "agree"},
-		{Target: "claim:C1", Verdict: "dissent", Note: "no test for the header"},
+func sample() (*model.Tour, *model.Decisions) {
+	t := &model.Tour{Repo: "acme/api", Number: 1, HeadSHA: "abcdef0123456789",
+		Layers:     []model.Layer{{ID: "L1", Title: "Schema"}, {ID: "L2", Title: "Endpoint"}, {ID: "L3", Title: "Docs"}, {ID: "L4", Title: "Already in #0", StackedOn: "acme/api#0"}},
+		NotChecked: []string{"no tests were run"}}
+	d := &model.Decisions{Repo: "acme/api", Number: 1, HeadSHA: "abcdef0123456789", Items: []model.Decision{
+		{Target: "layer:L1", Title: "Schema", Verdict: "agree"},
+		{Target: "layer:L2", Title: "Endpoint", Verdict: "dissent", Note: "no test for the header"},
+		{Target: "line:a.go:7", Verdict: "comment", Note: "why \"here\"?\n", Path: "a.go", Line: 7},
 	}}
-	body := Body(d, tour)
-	if strings.Index(body, "Dissent") > strings.Index(body, "Agree") {
-		t.Fatalf("dissent must come first:\n%s", body)
-	}
-	for _, want := range []string{"C1 (asserted): returns 429 — no test for the header", "L1 (protected): Schema", "reviewtour ran no tests"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %q:\n%s", want, body)
-		}
+	return t, d
+}
+
+func TestBodyUsesThePagesWordsAndListsSkippedSteps(t *testing.T) {
+	tour, d := sample()
+	want := "Reviewed at commit `abcdef012`.\n\n**Problem**\n- Endpoint: no test for the header\n\n**Looks right**\n- Schema\n\n**Not reviewed**\n- Docs\n\n<details><summary>What the review tool didn't check</summary>\n\n- no tests were run\n\n</details>\n"
+	if got := Body(d, tour); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-func TestPendingRefusesAStaleHead(t *testing.T) {
-	d := &model.Decisions{Repo: "acme/api", Number: 1, HeadSHA: "aaaaaaaaa1"}
-	if _, err := Pending(d, "x", "bbbbbbbbb2"); err == nil || !strings.Contains(err.Error(), "head is now") {
-		t.Fatalf("expected a stale-head refusal, got %v", err)
+func TestCheckRefusesARebuiltTour(t *testing.T) {
+	tour, d := sample()
+	if err := Check(d, tour); err != nil {
+		t.Fatal(err)
+	}
+	tour.Layers[0].Title, tour.Layers[1].Title = "Endpoint", "Schema"
+	if err := Check(d, tour); err == nil || !strings.Contains(err.Error(), "rebuilt after you decided") {
+		t.Fatalf("steps in a new order must be refused, got %v", err)
+	}
+	d.Items[0].Title, d.Items[1].Title = "", "" // an older export
+	if err := Check(d, tour); err != nil {
+		t.Fatalf("older exports have no titles and still work: %v", err)
+	}
+}
+
+func TestFreshRefusesANewCommit(t *testing.T) {
+	_, d := sample()
+	if Fresh(d, d.HeadSHA) != nil || Fresh(d, "bbbbbbbbbb") == nil {
+		t.Fatal("only the reviewed commit is fresh")
+	}
+}
+
+func TestReviewInputIsADraftUnlessAskedAndNeverApproves(t *testing.T) {
+	_, d := sample()
+	in := reviewInput(d, "b", false)
+	if _, ok := in["event"]; ok {
+		t.Fatal("no event means a draft")
+	}
+	if th := in["threads"].([]map[string]any); len(th) != 1 || th[0]["line"] != 7 || th[0]["path"] != "a.go" {
+		t.Fatalf("line comment lost: %v", in["threads"])
+	}
+	if reviewInput(d, "b", true)["event"] != "COMMENT" {
+		t.Fatal("posting is always a plain comment")
 	}
 }

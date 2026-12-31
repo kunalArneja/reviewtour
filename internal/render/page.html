@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'{{if .App}}; connect-src 'self'{{end}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review {{.Repo}}#{{.Number}}</title>
 <style>
@@ -62,12 +62,14 @@ ul.plain{margin:0;padding-left:20px}ul.plain li+li{margin-top:8px}
 pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);margin:10px 0 0}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.guide{position:static;max-height:none}.top .name{display:none}.bar .grow{display:none}.bar{justify-content:space-between}}
+[hidden]{display:none!important}.top a.name{color:var(--acc)}
 </style>
 </head>
 <body>
-<div class="top"><span class="name">{{.Repo}}#{{.Number}}</span><div class="dots" id="dots"></div></div>
+<div class="top">{{if .App}}<a class="name" href="/">All reviews</a>{{end}}<span class="name">{{.Repo}}#{{.Number}}</span><div class="dots" id="dots"></div></div>
 
 <section class="screen narrow" data-name="Start">
+  {{if .App}}<div class="box bad" id="stale" hidden>This PR has new commits since this review was prepared. <button class="btn" id="rebuild">Prepare the new version</button></div>{{end}}
   <h1>{{if .PlainTitle}}{{.PlainTitle}}{{else}}{{.Title}}{{end}}</h1>
   {{if .Hidden}}<div class="box bad"><h3>This PR contains text you can't see on GitHub</h3>
     <p class="small">Read these before you trust the description.</p>
@@ -121,22 +123,43 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
 <section class="screen narrow" data-name="Finish">
   <h2>Your review</h2>
   <div id="sum"></div>
-  <div><button class="btn main" id="export">Export decisions</button> <button class="btn" id="reset">Start over</button></div>
-  <p class="small mut">The export is a file. <code>reviewtour publish</code> turns it into a pending review on GitHub that only you can see until you submit it.</p>
+  {{if .App}}<div class="box" id="posted" hidden>Your last review is on GitHub. <a id="postedlink" target="_blank" rel="noreferrer">Open it</a></div>
+  <div id="before"><button class="btn main" id="look">Preview review</button> <button class="btn" id="reset">Start over</button></div>
+  <div id="ask" class="box" hidden><h3>This is exactly what will be sent</h3><pre class="raw" id="text"></pre><div id="linelist"></div>
+    <p style="margin-top:16px"><label><input type="radio" name="how" value="draft" checked> Save as a draft on GitHub. Only you can see it until you submit it there.</label></p>
+    <p><label><input type="radio" name="how" value="comment"> Post it now as a comment. Everyone on the PR sees it.</label></p>
+    <p style="margin-top:14px"><button class="btn main" id="send">Send to GitHub</button> <button class="btn" id="cancel">Keep editing</button></p></div>
+  <p id="msg" role="status"></p>
+  <p class="small mut">Neither choice approves or blocks the PR.</p>
+  {{else}}<div><button class="btn main" id="export">Export decisions</button> <button class="btn" id="reset">Start over</button></div>
+  <p class="small mut">The export is a file. <code>reviewtour publish</code> turns it into a draft review on GitHub that only you can see until you submit it.</p>{{end}}
 </section>
 
 <div class="bar"><button class="btn" id="back">Back</button><span class="grow" id="where"></span><button class="btn main" id="next">Next</button></div>
 
 <script>
 (function(){
-  var M = {{.Meta}};
+  var M = {{.Meta}}, APP = {{.App}};
   var KEY = 'reviewtour:' + M.repo + '#' + M.number + '@' + M.head_sha + ':' + M.shape;
   var $ = function(id){ return document.getElementById(id); };
   var screens = [].slice.call(document.querySelectorAll('.screen')), at = 0, S;
-  try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
+  if (APP) S = (APP.saved && APP.saved.state) || {};
+  else try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { S = {}; }
   S.steps = S.steps || {}; S.lines = S.lines || {};
   var VERB = {agree:'Looks right', dissent:'Problem', unsure:'Not sure'};
-  function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} paint(); }
+  var timer, sending = Promise.resolve();
+  function call(method, path, body){
+    return fetch(APP.api + path, {method:method, headers:{'Content-Type':'application/json'}, body:body && JSON.stringify(body)}).then(function(r){
+      return r.json().then(function(j){ if (!r.ok) throw new Error(j.error); return j; }); });
+  }
+  function push(){ clearTimeout(timer); timer = 0; var b = {state:S, decisions:decisions()}; sending = sending.catch(function(){}).then(function(){ return call('PUT', 'decisions', b); });
+    sending.then(function(){ unsaved(''); }, function(e){ unsaved('Not saved: ' + e.message); }); return sending; }
+  function unsaved(t){ $('where').dataset.err = t; if (t) $('where').textContent = t; }
+  function save(){
+    if (APP) { clearTimeout(timer); timer = setTimeout(push, 300); if ($('ask') && !$('ask').hidden) closeAsk(); }
+    else try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    paint();
+  }
   function el(tag, text, cls){ var e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 
   screens.forEach(function(s, i){
@@ -155,7 +178,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
     });
     $('back').disabled = at === 0; $('next').style.visibility = at === screens.length - 1 ? 'hidden' : 'visible';
     $('next').textContent = at === 0 ? 'Start' : 'Next';
-    $('where').textContent = at + 1 < screens.length ? 'Next: ' + screens[at + 1].dataset.name : '';
+    if (!$('where').dataset.err) $('where').textContent = at + 1 < screens.length ? 'Next: ' + screens[at + 1].dataset.name : '';
     if (at === screens.length - 1) summary();
   }
   function summary(){
@@ -203,16 +226,38 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
 
   function decisions(){
     var items = [];
-    screens.forEach(function(s){ var t = s.dataset.target, d = S.steps[t]; if (t && d && (d.verdict || d.note)) items.push({target:t, verdict:d.verdict || 'unsure', note:d.note || ''}); });
+    screens.forEach(function(s){ var t = s.dataset.target, d = S.steps[t]; if (t && d && (d.verdict || d.note)) items.push({target:t, title:s.dataset.name, verdict:d.verdict || 'unsure', note:d.note || ''}); });
     Object.keys(S.lines).forEach(function(k){ if (!S.lines[k].trim()) return; var c = k.lastIndexOf(':'); items.push({target:'line:' + k, verdict:'comment', note:S.lines[k], path:k.slice(0, c), line:+k.slice(c + 1)}); });
     return {repo:M.repo, number:M.number, head_sha:M.head_sha, items:items};
   }
   window.reviewtourDecisions = decisions;
-  $('export').onclick = function(){
+  function closeAsk(){ $('ask').hidden = true; $('before').hidden = false; }
+  if (APP) {
+    var body = '', msg = function(t){ $('msg').textContent = t; };
+    var showPosted = function(u){ $('posted').hidden = false; $('postedlink').href = u; };
+    if (/^https:/.test(APP.posted)) showPosted(APP.posted);
+    window.addEventListener('beforeunload', function(e){ if (timer) { push(); e.preventDefault(); } });
+    $('look').onclick = function(){
+      msg('');
+      push().then(function(){ return call('GET', 'preview'); }).then(function(p){
+        body = p.body; $('text').textContent = body; $('linelist').textContent = '';
+        p.lines.forEach(function(l){ var q = el('p', '', 'small'); q.style.marginTop = '10px'; q.appendChild(el('strong', l.path.split('/').pop() + ', line ' + l.line + ': ')); q.appendChild(document.createTextNode(l.note)); $('linelist').appendChild(q); });
+        $('before').hidden = true; $('ask').hidden = false;
+      }).catch(function(e){ msg(e.message); });
+    };
+    $('cancel').onclick = closeAsk;
+    $('send').onclick = function(){
+      $('send').disabled = true; msg('Sending…');
+      call('POST', 'submit', {comment:document.querySelector('[name=how]:checked').value === 'comment', body:body}).then(function(r){ msg('Sent.'); closeAsk(); showPosted(r.url); })
+        .catch(function(e){ msg(e.message); }).then(function(){ $('send').disabled = false; });
+    };
+    $('rebuild').onclick = function(){ push().then(function(){ return call('POST', 'retry', {}); }).then(function(){ location.href = '/'; }).catch(function(e){ alert(e.message); }); };
+    call('GET', 'fresh').then(function(r){ $('stale').hidden = r.fresh; }).catch(function(){});
+  } else $('export').onclick = function(){
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(decisions(), null, 2)], {type:'application/json'}));
     a.download = 'reviewtour-decisions-' + M.number + '.json'; a.click();
   };
-  $('reset').onclick = function(){ if (confirm('Clear every decision and comment for this commit?')) { localStorage.removeItem(KEY); location.hash = ''; location.reload(); } };
+  $('reset').onclick = function(){ if (confirm('Clear every decision and comment for this commit?')) { if (APP) { S = {steps:{}, lines:{}}; push().then(function(){ location.hash = ''; location.reload(); }); return; } localStorage.removeItem(KEY); location.hash = ''; location.reload(); } };
   go(+location.hash.slice(1) || 0);
 })();
 </script>
