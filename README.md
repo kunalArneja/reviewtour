@@ -36,7 +36,37 @@ go install github.com/kunalarneja/reviewtour/cmd/reviewtour@latest
 
 Needs the `gh` CLI, logged in to the repository's host.
 
-## Use
+## Use the app
+
+```bash
+reviewtour ui
+```
+
+Paste a PR link and press **Prepare review**. The app fetches the latest commit, your local Claude
+writes the walkthrough, and the review opens when it is ready. Go through the steps, then press
+**Preview review** to see exactly what will be sent. You can save it as a draft on GitHub that only
+you can see, or post it as a comment. It never approves or blocks a PR.
+
+Needs the `claude` command, signed in (`claude auth login`). If Claude is unavailable you can continue
+without it and get generic questions instead.
+
+**Add context** takes:
+
+- links to Jira, Confluence, Google Drive or Claude Docs, read through the connectors your Claude
+  already has;
+- files: PDF, saved web pages, images, text. Published Claude artifacts cannot be opened by the
+  command line, so save the page and attach it;
+- notes, and the PR this one is stacked on. "Stacked on #12" in the description is picked up too.
+
+If something cannot be read, the review says so.
+
+Everything is plain files in `~/reviewtour/<owner>/<repo>/<number>/`, with one folder per commit. When
+a PR gets new commits the review page offers to prepare the new version. Comments on files that did
+not change are carried over; step decisions are not, because the steps are written afresh.
+
+Per-repository rules go in `~/reviewtour/<owner>/<repo>/.reviewtour.json`.
+
+## Use the command line
 
 ```bash
 reviewtour build https://github.com/acme/api/pull/421

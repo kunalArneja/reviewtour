@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reviewtour</title>
+<style>
+:root{--bg:#f7f6f3;--fg:#1f2328;--mut:#66625a;--line:#dedad1;--card:#fff;--acc:#3451b2;--bad:#b42318;--ok:#1a7f4b}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e6e1;--mut:#a09c93;--line:#303238;--card:#1e2024;--acc:#9db1ff;--bad:#ff8f85;--ok:#6fd19a;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:48px 24px}h1,h2,p{margin:0}h1{font-size:28px}h2{font-size:18px;margin:44px 0 12px}
+.mut{color:var(--mut)}.small{font-size:14px}.bad{color:var(--bad)}a{color:var(--acc)}
+form{margin-top:22px}label.f{display:block;margin-top:16px;font-weight:600;font-size:15px}label.f span{font-weight:400;color:var(--mut)}
+input[type=text],textarea{width:100%;margin-top:5px;padding:10px 12px;font:inherit;font-weight:400;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px}
+textarea{resize:vertical;min-height:72px}.row{display:flex;gap:10px}.row input{margin:0;flex:1;min-width:0}
+button{font:inherit;color:inherit;padding:10px 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;white-space:nowrap}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}button:disabled{opacity:.5}
+summary{cursor:pointer;margin-top:14px}.check{display:block;margin-top:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-top:10px}
+.card .t{font-weight:600}.card .act{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}.card .act:empty{display:none}
+.notice{border:1px solid var(--bad);border-radius:10px;padding:14px 16px;margin-top:20px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin-right:8px}
+@keyframes s{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body><main>
+<h1>Review a pull request</h1>
+<p class="mut">Claude reads the change and prepares a walkthrough. You review it, then send your review to GitHub.</p>
+<div class="notice" id="claude" hidden></div>
+<form id="f">
+  <div class="row"><input type="text" id="pr" aria-label="Pull request link" placeholder="https://github.com/owner/repo/pull/123" autocomplete="off" autofocus><button class="main" id="go">Prepare review</button></div>
+  <details><summary>Add context (optional)</summary>
+    <label class="f">Links <span>Jira, Confluence, Google Drive or Claude Docs, one per line</span><textarea id="links" placeholder="https://yourteam.atlassian.net/browse/ABC-123"></textarea></label>
+    <label class="f">Notes <span>anything Claude should know, or paste the text of a document</span><textarea id="notes"></textarea></label>
+    <label class="f">Files <span>PDF, saved web page, image or text. For a Claude artifact, save the page and attach it here.</span><br><input type="file" id="files" multiple accept=".pdf,.md,.txt,.html,.htm,.png,.jpg,.jpeg" style="margin-top:6px"></label>
+    <label class="f">Stacked on <span>another PR this one builds on; files that are identical there are set aside</span><input type="text" id="stacked" placeholder="#122 or a link" autocomplete="off"></label>
+  </details>
+  <label class="check"><input type="checkbox" id="open" checked> Open the review when it's ready</label>
+  <p id="msg" class="bad" role="alert" style="margin-top:12px"></p>
+</form>
+<h2 id="h" hidden>Your reviews</h2><div id="list"></div>
+<p class="small mut" id="folder" style="margin-top:28px"></p>
+</main>
+<script>
+(function(){
+  var $ = function(i){ return document.getElementById(i); }, last = '';
+  function el(t, x, c){ var e = document.createElement(t); if (x) e.textContent = x; if (c) e.className = c; return e; }
+  function call(m, u, b){ return fetch(u, {method:m, headers:{'Content-Type':'application/json'}, body:b && JSON.stringify(b)}).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error); return j; }); }); }
+  function status(){ call('GET', '/api/status').then(function(s){ $('folder').textContent = 'Your work is saved in ' + s.folder; $('claude').hidden = !s.claude; $('claude').textContent = s.claude; }).catch(function(){}); }
+  function read(){ return Promise.all([].map.call($('files').files, function(f){ return new Promise(function(ok, no){ var r = new FileReader(); r.onload = function(){ ok({name:f.name, data:r.result.split(',')[1] || ''}); }; r.onerror = no; r.readAsDataURL(f); }); })); }
+  $('f').onsubmit = function(e){
+    e.preventDefault(); $('msg').textContent = ''; $('go').disabled = true;
+    Promise.resolve().then(read).then(function(t){ return call('POST', '/api/reviews', {pr:$('pr').value, stacked_on:$('stacked').value, links:$('links').value.split('\n'), notes:$('notes').value, uploads:t, open_when_ready:$('open').checked}); })
+      .then(function(){ $('f').reset(); load(); }).catch(function(x){ $('msg').textContent = x.message; }).then(function(){ $('go').disabled = false; });
+  };
+  function act(j, body){ call('POST', '/api/reviews/' + j.repo + '/' + j.number + '/retry', body).then(load, function(x){ $('msg').textContent = x.message; }); }
+  function card(j){
+    var c = el('div', '', 'card'); c.appendChild(el('div', j.title || j.repo + '#' + j.number, 't')); c.appendChild(el('div', j.repo + '#' + j.number, 'small mut'));
+    var p = el('p', '', 'small'); p.style.marginTop = '6px'; var a = el('div', '', 'act');
+    function btn(t, f, m){ var b = el('button', t, m ? 'main' : ''); b.onclick = f; a.appendChild(b); }
+    function go(){ location.href = '/r/' + j.repo + '/' + j.number + '/'; }
+    if (j.state === 'working') { p.appendChild(el('span', '', 'spin')); p.appendChild(document.createTextNode(j.doing)); }
+    if (j.state === 'failed') { p.className = 'small bad'; p.textContent = j.error; btn('Try again', function(){ status(); act(j, {}); }, 1); if (!j.without_claude) btn('Continue without Claude', function(){ act(j, {without_claude:true}); }); }
+    if (j.state === 'ready') { p.textContent = 'Ready for you to review.'; btn('Review', go, 1); btn('Prepare again from the latest commit', function(){ if (confirm('Claude will write new steps, so your step decisions start over. Comments on unchanged files are kept.')) act(j, {}); }); }
+    if (j.state === 'submitted') { p.textContent = j.draft ? 'Saved as a draft on GitHub. Submit it there.' : 'Posted to GitHub.'; var l = el('a', 'Open on GitHub'); if (/^https:/.test(j.review_url)) l.href = j.review_url; l.target = '_blank'; l.rel = 'noreferrer'; l.style.alignSelf = 'center'; btn('Look again', go); a.appendChild(l); }
+    c.appendChild(p); (j.state === 'ready' && j.warnings || []).forEach(function(w){ c.appendChild(el('p', w, 'small mut')); }); c.appendChild(a); return c;
+  }
+  function load(){ return call('GET', '/api/reviews').then(function(js){ var k = JSON.stringify(js); if (k === last) return; last = k; $('h').hidden = !js.length; $('list').textContent = ''; js.forEach(function(j){ $('list').appendChild(card(j)); }); }).catch(function(){ last = ''; $('list').textContent = 'reviewtour has stopped. Start it again in your terminal.'; }); }
+  status(); load(); setInterval(load, 1500);
+})();
+</script></body></html>

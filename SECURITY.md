@@ -14,9 +14,17 @@ fork. The rules it keeps:
 - **Hidden content is surfaced first.** HTML comments, zero-width and bidirectional characters,
   Unicode tag characters and long base64 runs in the body or diff produce a banner before the
   content.
-- **Read-only generation, human write-back.** Building needs only read access through the
-  user's `gh` login. `reviewtour publish` creates a *pending* review under that same login and
-  never submits it.
+- **Read-only generation, human write-back.** Preparing a review needs only read access through your
+  `gh` login. Nothing is sent until you press **Send to GitHub** or run `reviewtour publish`. The
+  result is a draft only you can see or, if you choose it in the app, a plain comment.
+- **The app is local.** It listens on 127.0.0.1, checks the host and origin of every request, and
+  needs the key in the address it opened.
+- **Claude's work is split.** Reading documents uses restricted mode with a fixed list of read-only
+  connector tools, in a folder with only copies of the attached files, and never sees the PR. Writing
+  the walkthrough sees the PR and has no tools. Text in a PR can still mislead the explanation, which
+  is why the page shows it beside the code and says nothing checked it.
+- **What you preview is what is sent.** Sending is refused if the text changed after the preview or
+  the PR has new commits.
 - **No verdict.** The tool tags claims and tiers layers; it does not approve, score or
   recommend.
 

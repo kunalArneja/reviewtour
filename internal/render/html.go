@@ -8,6 +8,7 @@ package render
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"html/template"
@@ -55,10 +56,30 @@ type pageView struct {
 	Failed   []model.Check
 	Running  []model.Check
 	Meta     map[string]any
+	App      *App
 }
 
-// HTML renders the interactive page.
-func HTML(t *model.Tour) ([]byte, error) {
+// App is set when the local app serves the page: work is saved to it and sent from it.
+type App struct {
+	API    string          `json:"api"`
+	Saved  json.RawMessage `json:"saved"`
+	Posted string          `json:"posted"`
+}
+
+// HTML renders the page as a file that needs nothing else.
+func HTML(t *model.Tour) ([]byte, error) { return renderPage(view(t)) }
+
+// Served renders the page for the local app.
+func Served(t *model.Tour, app App) ([]byte, error) {
+	if !json.Valid(app.Saved) {
+		app.Saved = json.RawMessage("null")
+	}
+	v := view(t)
+	v.App = &app
+	return renderPage(v)
+}
+
+func renderPage(v pageView) ([]byte, error) {
 	tpl, err := template.New("page").Funcs(template.FuncMap{
 		"inc":    func(i int) int { return i + 1 },
 		"base":   func(p string) string { return p[strings.LastIndex(p, "/")+1:] },
@@ -70,7 +91,7 @@ func HTML(t *model.Tour) ([]byte, error) {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := tpl.Execute(&buf, view(t)); err != nil {
+	if err := tpl.Execute(&buf, v); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

@@ -24,8 +24,9 @@ import (
 // Options for Build.
 type Options struct {
 	Config       config.Config
-	ManifestPath string  // reviewer-supplied manifest file; wins over a PR-body block
-	StackedOn    *pr.Raw // a PR this one is stacked on; files with the same patch there are set aside
+	ManifestPath string   // reviewer-supplied manifest file; wins over a PR-body block
+	Notes        []string // extra "not checked" lines, for example links that could not be read
+	StackedOn    *pr.Raw  // a PR this one is stacked on; files with the same patch there are set aside
 	Now          time.Time
 }
 
@@ -98,7 +99,7 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 	}
 	own, stacked := files, []model.FileChange(nil)
 	if opt.StackedOn != nil {
-		own, stacked = splitStacked(files, opt.StackedOn.Files)
+		own, stacked = SplitStacked(files, opt.StackedOn.Files)
 	}
 	if haveManifest {
 		layers, problems, err := layer.FromManifest(m, own, rules)
@@ -126,6 +127,7 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 	t.Claims = claims.Tag(claims.Extract(raw.Body), files, t.Checks)
 	t.LooseClaims = claims.Place(t.Claims, t.Layers)
 	t.NotChecked = notchecked.Build(t, files, rules, opt.Config, manifestProblems)
+	t.NotChecked = append(t.NotChecked, opt.Notes...)
 	if len(ignored) > 0 {
 		sort.Strings(ignored)
 		t.NotChecked = append(t.NotChecked, fmt.Sprintf("%d check(s) ignored by .reviewtour.json and not used as evidence: %s", len(ignored), strings.Join(ignored, ", ")))
@@ -151,9 +153,9 @@ func matchesAny(pats []string, s string) bool {
 	return false
 }
 
-// splitStacked separates files whose patch is byte-identical in the base PR. A file both PRs
+// SplitStacked separates files whose patch is byte-identical in the base PR. A file both PRs
 // touch differently, or one without a readable patch, stays with this PR.
-func splitStacked(files, base []model.FileChange) (own, stacked []model.FileChange) {
+func SplitStacked(files, base []model.FileChange) (own, stacked []model.FileChange) {
 	patches := map[string]string{}
 	for _, f := range base {
 		patches[f.Path] = f.Patch
