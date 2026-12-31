@@ -63,6 +63,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.guide{position:static;max-height:none}.top .name{display:none}.bar .grow{display:none}.bar{justify-content:space-between}}
 [hidden]{display:none!important}.top a.name{color:var(--acc)}
+#ask{scroll-margin-top:64px}
 </style>
 </head>
 <body>
@@ -242,7 +243,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
       push().then(function(){ return call('GET', 'preview'); }).then(function(p){
         body = p.body; $('text').textContent = body; $('linelist').textContent = '';
         p.lines.forEach(function(l){ var q = el('p', '', 'small'); q.style.marginTop = '10px'; q.appendChild(el('strong', l.path.split('/').pop() + ', line ' + l.line + ': ')); q.appendChild(document.createTextNode(l.note)); $('linelist').appendChild(q); });
-        $('before').hidden = true; $('ask').hidden = false;
+        $('before').hidden = true; $('ask').hidden = false; $('ask').scrollIntoView({block:'start'});
       }).catch(function(e){ msg(e.message); });
     };
     $('cancel').onclick = closeAsk;

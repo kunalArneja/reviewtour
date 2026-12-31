@@ -108,16 +108,16 @@ func (c Claude) Read(ctx context.Context, links, files []string) ([]Doc, error) 
 	return out, nil
 }
 
-const instructions = `You write the walkthrough a human uses to review a pull request they have not seen. Explain it the way a good colleague would, in plain English.
+const instructions = `You write the walkthrough a human uses to review a pull request they have not seen. Explain it the way a good colleague would to someone new to this code: everyday words, short sentences, one idea at a time. Name a function, type or algorithm only when the reader must look for it.
 
 Return:
 - title: what the change does, in a few plain words, no ticket numbers.
 - summary: two or three sentences. What was true before, what is true now, who notices.
 - layers: 3 to 7 steps (fewer for a small change), in the order you would explain them. Every file goes in exactly one step, with tests beside the code they test, and the most important file first.
-  - title: plain words, not a package name.
-  - why: one sentence on what this part does or why it matters.
-  - question: the one question whose answer decides whether this step is right. Specific to this code. Prefer a real doubt you have after reading it. Never answer it.
-  - steps: up to 14 short lines of pseudo-code showing how it works, indented with two spaces. Leave it empty for docs.
+  - title: what this part does, in 3 to 7 everyday words. "Pick the group for a shopper", not "Bucketing a session into a treatment".
+  - why: one short sentence on what this part does or why it matters.
+  - question: the one question whose answer decides whether this step is right. At most 25 words and one sentence. Specific to this code. Prefer a real doubt you have after reading it. Never answer it.
+  - steps: up to 14 lines of pseudo-code showing how it works, each at most 45 characters, indented with two spaces. Describe behaviour ("over the limit -> refuse"), do not copy code. Leave it empty for docs.
   - files: exact paths from the list.
 
 State only what the code shows. Do not judge the change, praise it or say it is safe. If the ticket or notes ask for something the code does not do, make that a question.
