@@ -56,6 +56,9 @@ func TestReadAllowsOnlyTheListedToolsAndReportsMissingLinks(t *testing.T) {
 		t.Fatalf("%+v %v", docs, err)
 	}
 	a := got("args")
+	if !strings.Contains(got("env"), "MCP_CONNECTION_NONBLOCKING=false") {
+		t.Error("Claude must wait for its connectors")
+	}
 	if !strings.Contains(a, "--restricted") || !strings.Contains(a, "dontAsk") || !strings.Contains(a, "getJiraIssue") {
 		t.Fatal(a)
 	}
