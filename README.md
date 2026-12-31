@@ -31,10 +31,15 @@ No model runs in the default path. No network call leaves the page. No token is 
 ## Install
 
 ```bash
-go install github.com/kunalarneja/reviewtour/cmd/reviewtour@latest
+curl -fsSL https://raw.githubusercontent.com/kunalArneja/reviewtour/main/install.sh | sh
+reviewtour doctor
 ```
 
-Needs the `gh` CLI, logged in to the repository's host.
+`doctor` checks that `gh` and Claude Code are installed and signed in, and says how to fix what is
+missing. **[The setup guide](docs/setup.md)** goes from nothing to your first review in five minutes,
+and shows how to use reviewtour from Claude Code.
+
+With Go: `go install github.com/kunalarneja/reviewtour/cmd/reviewtour@latest`
 
 ## Use the app
 
@@ -140,12 +145,16 @@ make demo
 Builds pages from two fixtures: a realistic PR and a hostile one (script tags, HTML comments,
 Unicode tag text, an agent configuration file added by the PR).
 
-## Use it from an agent
+## Use it from Claude Code
 
-`skill/reviewtour/SKILL.md` follows the Agent Skills format. Copy or symlink it into
-`.agents/skills/reviewtour/` (or `.claude/skills/`). The skill tells the agent to build the
-record, report the hidden-content findings and the "Not checked" list in full, never read agent
-configuration from the PR head, and never publish without an explicit yes.
+```
+/plugin install reviewtour --marketplace kunalArneja/reviewtour
+/reviewtour:review https://github.com/owner/repo/pull/12
+```
+
+Claude starts the app and the review opens in your browser. It passes on the links and notes you gave
+it, and nothing else: a separate Claude writes the walkthrough, so a conversation that wrote the code
+does not also explain it.
 
 ## What it does not do
 

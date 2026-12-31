@@ -296,7 +296,8 @@ func cleanEnv() []string {
 		}
 		out = append(out, kv)
 	}
-	return out
+	// Wait for connectors: without this Claude can start before they load and find none.
+	return append(out, "MCP_CONNECTION_NONBLOCKING=false")
 }
 
 func clip(s string) string {

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kunalarneja/reviewtour/internal/doctor"
 	"github.com/kunalarneja/reviewtour/internal/model"
 	"github.com/kunalarneja/reviewtour/internal/pr"
 	"github.com/kunalarneja/reviewtour/internal/publish"
@@ -42,6 +43,7 @@ type Server struct {
 	Opener func(url string)
 
 	key, base, host string
+	stop            func()
 }
 
 // New makes a server for a workspace folder.
@@ -50,7 +52,7 @@ func New(store *Store) *Server {
 	if _, err := rand.Read(b); err != nil {
 		panic(err)
 	}
-	return &Server{Store: store, Head: pr.HeadSHA, Post: publish.Post, Opener: openBrowser, key: hex.EncodeToString(b)}
+	return &Server{Store: store, Head: pr.HeadSHA, Post: publish.Post, Opener: OpenBrowser, key: hex.EncodeToString(b)}
 }
 
 // Run serves until ctx ends. Port 0 picks a free one.
@@ -60,7 +62,18 @@ func (s *Server) Run(ctx context.Context, port int, open bool) error {
 		return fmt.Errorf("could not start on port %d (is reviewtour already running?): %w", port, err)
 	}
 	s.Attach(ln.Addr().String())
-	start := s.base + "/?key=" + s.key
+	ctx, s.stop = context.WithCancel(ctx)
+	defer s.stop()
+	me := Running{Base: s.base, Key: s.key}
+	if err := writeFile(runningFile(s.Store.Root), me); err != nil {
+		return err
+	}
+	defer func() {
+		if b, err := os.ReadFile(runningFile(s.Store.Root)); err == nil && strings.Contains(string(b), s.key) {
+			_ = os.Remove(runningFile(s.Store.Root)) // unless another app has replaced it
+		}
+	}()
+	start := me.Address()
 	fmt.Printf("reviewtour is running. Open:\n  %s\nWork is saved in %s. Press Ctrl+C to stop.\n", start, s.Store.Root)
 	if open {
 		s.Opener(start)
@@ -87,6 +100,13 @@ func (s *Server) Attach(host string) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { writeHTML(w, home) })
+	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
+	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		if s.stop != nil {
+			time.AfterFunc(200*time.Millisecond, s.stop) // after the answer is out
+		}
+	})
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, s.Store.List()) })
 	mux.HandleFunc("POST /api/reviews", s.create)
@@ -99,8 +119,11 @@ func (s *Server) Handler() http.Handler {
 	return s.guard(mux)
 }
 
+// cookieName includes the port, because cookies are shared by every port of a host.
+func cookieName(host string) string { return "reviewtour_" + host[strings.LastIndex(host, ":")+1:] }
+
 func (s *Server) guard(next http.Handler) http.Handler {
-	cookie := "reviewtour_" + s.host[strings.LastIndex(s.host, ":")+1:] // cookies ignore ports
+	cookie := cookieName(s.host)
 	same := func(v string) bool { return subtle.ConstantTimeCompare([]byte(v), []byte(s.key)) == 1 }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -138,13 +161,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	msg := ""
-	if err := s.Store.Brain.Ready(ctx); err != nil {
-		msg = err.Error()
-	}
-	writeJSON(w, 200, map[string]string{"claude": msg, "folder": s.Store.Root})
+	writeJSON(w, 200, map[string]any{"problems": doctor.Problems(doctor.Run(r.Context(), s.Store.Brain.Ready)), "folder": s.Store.Root})
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +371,8 @@ func writeHTML(w http.ResponseWriter, b []byte) {
 	_, _ = io.Copy(w, strings.NewReader(string(b)))
 }
 
-func openBrowser(u string) {
+// OpenBrowser shows a page in the user's browser.
+func OpenBrowser(u string) {
 	name, args := "xdg-open", []string{u}
 	switch runtime.GOOS {
 	case "darwin":

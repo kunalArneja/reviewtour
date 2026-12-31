@@ -1,0 +1,7 @@
+{
+  "name": "reviewtour",
+  "description": "Turn a pull request into a guided review: one step at a time, one question per step.",
+  "author": { "name": "Kunal Arneja" },
+  "homepage": "https://github.com/kunalArneja/reviewtour",
+  "license": "Apache-2.0"
+}

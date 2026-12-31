@@ -12,14 +12,17 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/kunalarneja/reviewtour/internal"
 	"github.com/kunalarneja/reviewtour/internal/brain"
 	"github.com/kunalarneja/reviewtour/internal/config"
+	"github.com/kunalarneja/reviewtour/internal/doctor"
 	"github.com/kunalarneja/reviewtour/internal/model"
 	"github.com/kunalarneja/reviewtour/internal/pr"
 	"github.com/kunalarneja/reviewtour/internal/publish"
@@ -40,6 +43,12 @@ func main() {
 		err = build(os.Args[2:])
 	case "ui":
 		err = ui(os.Args[2:])
+	case "review":
+		err = review(os.Args[2:])
+	case "stop":
+		err = stop(os.Args[2:])
+	case "doctor":
+		err = check()
 	case "publish":
 		err = doPublish(os.Args[2:])
 	case "version":
@@ -58,6 +67,12 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
+  reviewtour review <pr-url> [--link URL]... [--note TEXT] [--stacked-on PR]
+      prepares a review and opens it, starting the app in the background if needed
+  reviewtour doctor
+      checks that everything reviewtour needs is installed and signed in
+  reviewtour stop
+      stops the app
   reviewtour ui [--dir ~/reviewtour] [--port 7420] [--model NAME] [--no-open]
       opens the app: paste a PR link, review it, send the review to GitHub
   reviewtour build <pr-url|owner/repo#n|n> [--out DIR] [--manifest FILE] [--stacked-on PR] [--fixture FILE] [--config FILE]
@@ -68,17 +83,20 @@ func usage() {
 }
 
 func ui(args []string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
-	dir := fs.String("dir", filepath.Join(home, "reviewtour"), "folder that holds every review")
+	dir := fs.String("dir", workspace(), "folder that holds every review")
 	port := fs.Int("port", 7420, "local port; 0 picks a free one")
 	name := fs.String("model", "", "Claude model to use (default: your Claude default)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser")
 	if err := fs.Parse(flagsFirst(args)); err != nil {
 		return err
+	}
+	if r, ok := server.Find(*dir); ok {
+		fmt.Println("reviewtour is already running:", r.Address())
+		if !*noOpen {
+			server.OpenBrowser(r.Address())
+		}
+		return nil
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -87,6 +105,128 @@ func ui(args []string) error {
 		return err
 	}
 	return server.New(store).Run(ctx, *port, !*noOpen)
+}
+
+func workspace() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "reviewtour"
+	}
+	return filepath.Join(home, "reviewtour")
+}
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, " ") }
+func (l *list) Set(v string) error { *l = append(*l, v); return nil }
+
+func review(args []string) error {
+	fs := flag.NewFlagSet("review", flag.ContinueOnError)
+	dir := fs.String("dir", workspace(), "folder that holds every review")
+	note := fs.String("note", "", "anything Claude should know")
+	stacked := fs.String("stacked-on", "", "a PR this one builds on")
+	noOpen := fs.Bool("no-open", false, "do not open the browser")
+	var links list
+	fs.Var(&links, "link", "a ticket or document to read; can be repeated")
+	if err := fs.Parse(flagsFirst(args)); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("give one PR link, like https://github.com/owner/repo/pull/12")
+	}
+	r, ok := server.Find(*dir)
+	if !ok {
+		var err error
+		if r, err = background(*dir); err != nil {
+			return err
+		}
+	}
+	job, err := r.Start(server.Input{PR: fs.Arg(0), Links: links, Notes: *note, StackedOn: *stacked, OpenWhenReady: !*noOpen})
+	if err != nil {
+		return err
+	}
+	if !*noOpen {
+		server.OpenBrowser(r.Address())
+	}
+	fmt.Printf("Preparing %s#%d. This usually takes a minute or two", job.Repo, job.Number)
+	if *noOpen {
+		fmt.Printf(".\nOpen %s\n", r.Address())
+	} else {
+		fmt.Println(", then the review opens in your browser.")
+	}
+	return nil
+}
+
+// background starts the app detached from this terminal and waits until it answers.
+func background(dir string) (server.Running, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return server.Running{}, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return server.Running{}, err
+	}
+	logPath := filepath.Join(dir, "app.log")
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return server.Running{}, err
+	}
+	defer log.Close()
+	cmd := exec.Command(self, "ui", "--no-open", "--port", "0", "--dir", dir)
+	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return server.Running{}, err
+	}
+	gone := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(gone) }()
+	for i := 0; i < 100; i++ {
+		if r, ok := server.Find(dir); ok {
+			return r, nil
+		}
+		select {
+		case <-gone:
+			b, _ := os.ReadFile(logPath)
+			return server.Running{}, fmt.Errorf("the app did not start: %s", strings.TrimSpace(string(b)))
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return server.Running{}, fmt.Errorf("the app did not answer; see %s", logPath)
+}
+
+func stop(args []string) error {
+	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
+	dir := fs.String("dir", workspace(), "folder that holds every review")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	r, ok := server.Find(*dir)
+	if !ok {
+		fmt.Println("reviewtour isn't running.")
+		return nil
+	}
+	if err := r.Stop(); err != nil {
+		return err
+	}
+	fmt.Println("reviewtour stopped. Your reviews are saved.")
+	return nil
+}
+
+func check() error {
+	bad := 0
+	for _, c := range doctor.Run(context.Background(), brain.Claude{}.Ready) {
+		if c.OK {
+			fmt.Println("ok      ", c.Name)
+			continue
+		}
+		bad++
+		fmt.Printf("missing  %s: %s\n         Fix: %s\n", c.Name, c.Need, c.Fix)
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d thing(s) to fix, then run reviewtour doctor again", bad)
+	}
+	fmt.Println("\nEverything is ready. Start with: reviewtour ui")
+	return nil
 }
 
 func build(args []string) error {
