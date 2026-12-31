@@ -1,5 +1,4 @@
-# Precompiled binaries for `gh extension install`. The extension repo must be named
-# gh-reviewtour; this workflow is kept here so the mirror repo is a one-file copy.
+# Pushing a tag like v0.1.0 builds the downloads that install.sh uses.
 name: release
 on:
   push:
@@ -11,7 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cli/gh-extension-precompile@v2
+      - uses: actions/setup-go@v5
         with:
-          go_version_file: go.mod
-          build_script_override: scripts/build-release.sh
+          go-version-file: go.mod
+          cache: false
+      - run: go test -count=1 ./...
+      - run: scripts/build-release.sh "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre=--prerelease;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/checksums.txt --generate-notes $pre

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kunalarneja/reviewtour/internal/brain"
 	"github.com/kunalarneja/reviewtour/internal/layer"
@@ -259,6 +260,57 @@ func TestStackedFilesNeverReachClaude(t *testing.T) {
 	}
 	if len(b.files) != len(full.Files)-1 {
 		t.Fatalf("files %v", b.files)
+	}
+}
+
+func TestAnotherCommandCanUseAndStopTheRunningApp(t *testing.T) {
+	root := t.TempDir()
+	if _, ok := Find(root); ok {
+		t.Fatal("nothing is running")
+	}
+	store, err := Open(context.Background(), root, &fakeBrain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := pr.LoadFixture("../../testdata/pr_rate_limit.json")
+	store.Fetch = func(string, int) (*pr.Raw, error) { c := *raw; return &c, nil }
+	store.Repo = func(context.Context, string, string, string) error { return nil }
+	done := make(chan error, 1)
+	go func() { done <- New(store).Run(context.Background(), 0, false) }()
+	var r Running
+	for i := 0; ; i++ {
+		var ok bool
+		if r, ok = Find(root); ok {
+			break
+		}
+		if i > 200 {
+			t.Fatal("not found")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st, err := os.Stat(runningFile(root)); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("the key must be private: %v %v", st, err)
+	}
+	if _, err := r.Start(Input{PR: "nonsense"}); err == nil || !strings.Contains(err.Error(), "full PR link") {
+		t.Fatalf("err %v", err)
+	}
+	if j, err := r.Start(Input{PR: "https://github.com/acme/api/pull/421"}); err != nil || j.Number != 421 {
+		t.Fatalf("%+v %v", j, err)
+	}
+	store.Wait()
+	bad := r
+	bad.Key = "x"
+	if bad.Stop() == nil {
+		t.Fatal("stopping needs the key")
+	}
+	if err := r.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(runningFile(root)); err == nil {
+		t.Fatal("the file must be removed")
 	}
 }
 

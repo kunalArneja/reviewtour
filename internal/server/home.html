@@ -20,7 +20,7 @@ button.main{background:var(--acc);border-color:var(--acc);color:var(--card);font
 summary{cursor:pointer;margin-top:14px}.check{display:block;margin-top:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-top:10px}
 .card .t{font-weight:600}.card .act{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}.card .act:empty{display:none}
-.notice{border:1px solid var(--bad);border-radius:10px;padding:14px 16px;margin-top:20px}
+.notice{white-space:pre-line;border:1px solid var(--bad);border-radius:10px;padding:14px 16px;margin-top:20px}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin-right:8px}
 @keyframes s{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.spin{animation:none}}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -49,7 +49,7 @@ summary{cursor:pointer;margin-top:14px}.check{display:block;margin-top:14px}
   var $ = function(i){ return document.getElementById(i); }, last = '';
   function el(t, x, c){ var e = document.createElement(t); if (x) e.textContent = x; if (c) e.className = c; return e; }
   function call(m, u, b){ return fetch(u, {method:m, headers:{'Content-Type':'application/json'}, body:b && JSON.stringify(b)}).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error); return j; }); }); }
-  function status(){ call('GET', '/api/status').then(function(s){ $('folder').textContent = 'Your work is saved in ' + s.folder; $('claude').hidden = !s.claude; $('claude').textContent = s.claude; }).catch(function(){}); }
+  function status(){ call('GET', '/api/status').then(function(s){ $('folder').textContent = 'Your work is saved in ' + s.folder; $('claude').hidden = !s.problems.length; $('claude').textContent = s.problems.join('\n'); }).catch(function(){}); }
   function read(){ return Promise.all([].map.call($('files').files, function(f){ return new Promise(function(ok, no){ var r = new FileReader(); r.onload = function(){ ok({name:f.name, data:r.result.split(',')[1] || ''}); }; r.onerror = no; r.readAsDataURL(f); }); })); }
   $('f').onsubmit = function(e){
     e.preventDefault(); $('msg').textContent = ''; $('go').disabled = true;

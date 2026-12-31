@@ -1,0 +1,8 @@
+{
+  "name": "reviewtour",
+  "owner": { "name": "Kunal Arneja" },
+  "metadata": { "description": "Guided reviews of pull requests" },
+  "plugins": [
+    { "name": "reviewtour", "source": "./", "description": "Turn a pull request into a guided review: one step at a time, one question per step." }
+  ]
+}
