@@ -63,6 +63,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.guide{position:static;max-height:none}.top .name{display:none}.bar .grow{display:none}.bar{justify-content:space-between}}
 [hidden]{display:none!important}.top a.name{color:var(--acc)}
+.look{margin-top:8px}.look p{overflow-wrap:anywhere;margin-top:4px}.look .how{overflow-x:auto;white-space:pre}
 #ask{scroll-margin-top:64px}
 </style>
 </head>
@@ -99,6 +100,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
     <p class="small mut">Click a line number to comment on that line.</p>{{end}}
     {{if $s.Layer.Steps}}<div><h3>How it works</h3><div class="how">{{range $j,$l := $s.Layer.Steps}}{{if $j}}
 {{end}}{{$l}}{{end}}</div></div>{{end}}
+    {{if $s.Found}}<div><h3>Looked up in the rest of the code</h3>{{range $s.Found}}<details class="small look"><summary>{{.Says}}</summary><p class="mut">{{.Path}}, line {{.Line}}</p><div class="how">{{.Code}}</div></details>{{end}}</div>{{end}}
     {{if $s.RiskWhy}}<details class="small"><summary>Why read closely</summary><ul class="plain">{{range $s.RiskWhy}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
     {{if $s.ClaimList}}<details class="small"><summary>What the PR description says about this ({{len $s.ClaimList}})</summary>
       <ul class="claims">{{range $s.ClaimList}}<li>{{.Text}}<span class="st {{.Status}}">{{status .Status}}</span></li>{{end}}</ul></details>{{end}}
@@ -115,7 +117,7 @@ pre.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--mono);ma
 
 <section class="screen narrow" data-name="Not checked">
   <h2>What this page didn't check</h2>
-  <p>This page read the diff, the description and the CI results. It did not run the code.</p>
+  <p>{{if .WrittenBy}}{{.WrittenBy}} read the change to write this walkthrough.{{else}}This page was built from the diff, the description and the CI results.{{end}} Nobody ran the code for it.</p>
   <div class="box"><ul class="plain">{{range .NotChecked}}<li>{{.}}</li>{{end}}</ul></div>
   {{if .Loose}}<details><summary>Statements in the description that point at no code ({{len .Loose}})</summary>
     <ul class="claims">{{range .Loose}}<li>{{.Text}}<span class="st {{.Status}}">{{status .Status}}</span></li>{{end}}</ul></details>{{end}}

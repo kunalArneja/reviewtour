@@ -35,6 +35,7 @@ type Tour struct {
 	Tickets     []string  `json:"tickets"`                // ticket keys or issue links found in title and body
 	Manifest    string    `json:"manifest"`               // where the reading order came from: "pr-body", "file", or "generated"
 	PlainTitle  string    `json:"plain_title,omitempty"`  // from the manifest
+	WrittenBy   string    `json:"written_by,omitempty"`   // "Claude" when the app's Claude wrote the explanations
 	Summary     string    `json:"summary,omitempty"`      // plain-language summary from the manifest; written, not derived
 	LooseClaims []string  `json:"loose_claims,omitempty"` // claims that name no code in any step
 	Layers      []Layer   `json:"layers"`
@@ -55,9 +56,20 @@ type Layer struct {
 	RiskWhy   []string     `json:"risk_why"`
 	Kind      string       `json:"kind"`                 // contract, code, test, config, docs, generated, unassigned
 	Steps     []string     `json:"steps,omitempty"`      // pseudo-code from the manifest; written, not derived
+	Found     []Lookup     `json:"found,omitempty"`      // what was looked up outside the diff
 	Claims    []string     `json:"claims,omitempty"`     // IDs of the claims whose named code is mostly here
 	StackedOn string       `json:"stacked_on,omitempty"` // set when every file here has the same patch in that PR
 	Files     []FileChange `json:"files"`
+}
+
+// Lookup is something read in the rest of the repository. Says is written by Claude; Code is
+// copied from the file by reviewtour, so the reader can compare the two.
+type Lookup struct {
+	Says string `json:"says"`
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Code string `json:"code,omitempty"`
+	From int    `json:"from,omitempty"` // line number of the first line of Code
 }
 
 // FileChange is one file in the diff.

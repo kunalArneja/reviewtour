@@ -105,6 +105,14 @@ func view(t *model.Tour) pageView {
 	}
 	shape := fnv.New64a() // decisions must not carry over to a differently cut tour of the same head
 	for _, l := range t.Layers {
+		l.Found = append([]model.Lookup(nil), l.Found...)
+		for i := range l.Found {
+			code := strings.Split(visible(l.Found[i].Code), "\n")
+			for k := range code {
+				code[k] = fmt.Sprintf("%5d  %s", l.Found[i].From+k, code[k])
+			}
+			l.Found[i].Code = strings.Join(code, "\n")
+		}
 		s := stepView{Layer: l}
 		for _, id := range l.Claims {
 			s.ClaimList = append(s.ClaimList, claim[id])

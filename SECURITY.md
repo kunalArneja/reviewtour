@@ -21,7 +21,9 @@ fork. The rules it keeps:
   needs the key in the address it opened.
 - **Claude's work is split.** Reading documents uses restricted mode with a fixed list of read-only
   connector tools, in a folder with only copies of the attached files, and never sees the PR. Writing
-  the walkthrough sees the PR and has no tools. Text in a PR can still mislead the explanation, which
+  the walkthrough sees the PR and can only read and search a temporary copy of that repository: no
+  connectors, commands or network. Links and agent instruction files (`CLAUDE.md`, `AGENTS.md`,
+  `.claude/` and similar) are left out of the copy, and it is deleted afterwards. Text in a PR can still mislead the explanation, which
   is why the page shows it beside the code and says nothing checked it.
 - **What you preview is what is sent.** Sending is refused if the text changed after the preview or
   the PR has new commits.
