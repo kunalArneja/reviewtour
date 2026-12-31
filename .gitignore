@@ -1,8 +1,5 @@
 /bin/
 /dist/
 /out/
-*.html
-!testdata/**/*.html
-!internal/render/page.html
 .reviewtour/
 /.claude/
