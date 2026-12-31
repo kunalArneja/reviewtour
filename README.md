@@ -58,6 +58,10 @@ without it and get generic questions instead.
   command line, so save the page and attach it;
 - notes, and the PR this one is stacked on. "Stacked on #12" in the description is picked up too.
 
+Claude also gets a temporary, read-only copy of the repository at the PR's commit, so it can check
+callers and matching code before it asks. What it looked up is shown with the real lines, which
+reviewtour copies from the file itself; a reference that points at no such line is dropped.
+
 If something cannot be read, the review says so.
 
 Everything is plain files in `~/reviewtour/<owner>/<repo>/<number>/`, with one folder per commit. When

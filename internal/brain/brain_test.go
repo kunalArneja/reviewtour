@@ -31,7 +31,7 @@ func TestExplainGivesClaudeNoToolsAndReturnsTheSteps(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "parent")
 	c, got := fake(t, `{"is_error":false,"structured_output":{"title":"T","summary":"S","layers":[{"title":"A","why":"w","question":"q","steps":["x"],"files":["a.go"]}]}}`)
 	files := []model.FileChange{{Path: "a.go", Patch: "+secret sauce"}}
-	m, cut, err := c.Explain(context.Background(), &pr.Raw{Title: "t", Body: "b"}, files, []Doc{{Link: "l", OK: true, Text: "ticket text"}, {Link: "bad", Text: "unread"}}, "my note")
+	m, cut, err := c.Explain(context.Background(), &pr.Raw{Title: "t", Body: "b"}, files, []Doc{{Link: "l", OK: true, Text: "ticket text"}, {Link: "bad", Text: "unread"}}, "my note", "")
 	if err != nil || len(m.Layers) != 1 || len(cut) != 0 {
 		t.Fatalf("%v %v %v", m, cut, err)
 	}
@@ -68,7 +68,7 @@ func TestReadAllowsOnlyTheListedToolsAndReportsMissingLinks(t *testing.T) {
 
 func TestSignedOutIsExplained(t *testing.T) {
 	c, _ := fake(t, `{"is_error":true,"result":"Failed to authenticate: OAuth session expired"}`)
-	if _, _, err := c.Explain(context.Background(), &pr.Raw{}, nil, nil, ""); !errors.Is(err, ErrSignIn) {
+	if _, _, err := c.Explain(context.Background(), &pr.Raw{}, nil, nil, "", ""); !errors.Is(err, ErrSignIn) {
 		t.Fatal(err)
 	}
 }
@@ -79,5 +79,32 @@ func TestAHugeChangeIsCutAndSaysSo(t *testing.T) {
 	p, cut := explainPrompt(&pr.Raw{}, files, nil, "")
 	if len(cut) != 1 || cut[0] != "a_test.go" || !strings.Contains(p, "+code") || strings.Index(p, "=== DIFF a.go") > strings.Index(p, "=== DIFF a_test.go") {
 		t.Fatalf("cut %v", cut)
+	}
+}
+
+func TestWithTheRepoClaudeCanOnlyReadAndLookupsAreChecked(t *testing.T) {
+	c, got := fake(t, `{"structured_output":{"title":"T","summary":"S","layers":[{"title":"A","why":"w","question":"q","steps":[],"files":["a.go"],"found":[{"says":"real","path":"b/use.go","line":2},{"says":"invented","path":"b/use.go","line":99},{"says":"outside","path":"../x","line":1}]}]}}`)
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "b"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "b", "use.go"), []byte("one\ntwo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := c.Explain(context.Background(), &pr.Raw{Body: "LOOKUP"}, nil, nil, "", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := m.Layers[0].Found; len(f) != 1 || f[0].Says != "real" || f[0].Code != "one\ntwo" || f[0].From != 1 {
+		t.Fatalf("found %+v", f)
+	}
+	a := got("args")
+	for _, want := range []string{"--restricted", "--safe-mode", "--strict-mcp-config", "Read,Grep,Glob"} {
+		if !strings.Contains(a, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(a, "Bash") || strings.Contains(a, "Web") {
+		t.Error("only file reading is allowed")
 	}
 }

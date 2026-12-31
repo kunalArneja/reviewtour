@@ -25,6 +25,7 @@ import (
 type Options struct {
 	Config       config.Config
 	ManifestPath string   // reviewer-supplied manifest file; wins over a PR-body block
+	WrittenBy    string   // who wrote the manifest file, when the app knows
 	Notes        []string // extra "not checked" lines, for example links that could not be read
 	StackedOn    *pr.Raw  // a PR this one is stacked on; files with the same patch there are set aside
 	Now          time.Time
@@ -95,6 +96,9 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 			manifestProblems = append(manifestProblems, err.Error())
 		} else if found {
 			haveManifest, t.Manifest = true, "pr-body"
+			for i := range m.Layers {
+				m.Layers[i].Found = nil // an author cannot present their own text as code we looked up
+			}
 		}
 	}
 	own, stacked := files, []model.FileChange(nil)
@@ -108,7 +112,7 @@ func Build(raw *pr.Raw, opt Options) (*model.Tour, error) {
 			manifestProblems = append(manifestProblems, err.Error()+"; reading order generated instead")
 			haveManifest = false
 		} else {
-			t.Layers, t.PlainTitle, t.Summary = layers, m.Title, m.Summary
+			t.Layers, t.PlainTitle, t.Summary, t.WrittenBy = layers, m.Title, m.Summary, opt.WrittenBy
 		}
 	}
 	if !haveManifest {

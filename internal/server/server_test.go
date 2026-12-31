@@ -24,6 +24,7 @@ type fakeBrain struct {
 	docs  []brain.Doc
 	files []string
 	paths []string
+	repo  string
 }
 
 func (f *fakeBrain) Ready(context.Context) error { return f.err }
@@ -31,8 +32,8 @@ func (f *fakeBrain) Read(_ context.Context, links, files []string) ([]brain.Doc,
 	f.paths = files
 	return []brain.Doc{{Link: links[0], OK: true, Text: "wants a limit"}, {Link: links[1], Error: "no access"}}, nil
 }
-func (f *fakeBrain) Explain(_ context.Context, _ *pr.Raw, files []model.FileChange, docs []brain.Doc, notes string) (layer.Manifest, []string, error) {
-	f.docs, f.notes, f.files = docs, notes, nil
+func (f *fakeBrain) Explain(_ context.Context, _ *pr.Raw, files []model.FileChange, docs []brain.Doc, notes, repo string) (layer.Manifest, []string, error) {
+	f.docs, f.notes, f.files, f.repo = docs, notes, nil, repo
 	for _, x := range files {
 		f.files = append(f.files, x.Path)
 	}
@@ -40,14 +41,15 @@ func (f *fakeBrain) Explain(_ context.Context, _ *pr.Raw, files []model.FileChan
 }
 
 type app struct {
-	t     *testing.T
-	store *Store
-	srv   *Server
-	ts    *httptest.Server
-	c     *http.Client
-	raw   *pr.Raw
-	head  string
-	sent  []string
+	t       *testing.T
+	store   *Store
+	srv     *Server
+	ts      *httptest.Server
+	c       *http.Client
+	raw     *pr.Raw
+	head    string
+	sent    []string
+	repoErr error
 }
 
 func start(t *testing.T, b *fakeBrain) *app {
@@ -62,6 +64,7 @@ func start(t *testing.T, b *fakeBrain) *app {
 		t.Fatal(err)
 	}
 	a.store.Fetch = func(string, int) (*pr.Raw, error) { c := *a.raw; return &c, nil }
+	a.store.Repo = func(_ context.Context, _, _, dir string) error { return a.repoErr }
 	a.srv = New(a.store)
 	a.srv.Opener = func(string) {}
 	a.srv.Head = func(string, int) (string, error) { return a.head, nil }
@@ -174,6 +177,21 @@ func TestFromLinkToSubmittedReview(t *testing.T) {
 	}
 	if j, _ := a.store.Get("acme/api", 421); j.State != Submitted || !j.Draft || j.ReviewURL == "" {
 		t.Fatalf("after submit %+v", j)
+	}
+}
+
+func TestWithoutTheRepositoryTheReviewSaysSo(t *testing.T) {
+	b := &fakeBrain{}
+	a := start(t, b)
+	if j := a.prepare(map[string]any{}); b.repo == "" || len(j.Warnings) != 0 {
+		t.Fatalf("repo %q warnings %v", b.repo, j.Warnings)
+	}
+	if _, err := os.Stat(b.repo); err == nil {
+		t.Fatal("the copy of the repository must be deleted")
+	}
+	a.repoErr = os.ErrPermission
+	if j := a.prepare(map[string]any{}); j.State != Ready || b.repo != "" || len(j.Warnings) != 1 {
+		t.Fatalf("repo %q job %+v", b.repo, j)
 	}
 }
 

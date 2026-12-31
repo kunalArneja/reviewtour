@@ -73,11 +73,12 @@ type Manifest struct {
 
 // ManifestLayer names files by exact path or by glob (path.Match syntax, "**" not supported).
 type ManifestLayer struct {
-	Title    string   `json:"title"`
-	Why      string   `json:"why"`
-	Question string   `json:"question"` // replaces the generic focus line
-	Steps    []string `json:"steps"`    // pseudo-code; leading spaces are kept as indentation
-	Files    []string `json:"files"`
+	Title    string         `json:"title"`
+	Why      string         `json:"why"`
+	Question string         `json:"question"` // replaces the generic focus line
+	Steps    []string       `json:"steps"`    // pseudo-code; leading spaces are kept as indentation
+	Files    []string       `json:"files"`
+	Found    []model.Lookup `json:"found,omitempty"` // only the local app sets this
 }
 
 // Generate builds the reading order without a manifest.
@@ -170,7 +171,7 @@ func FromManifest(m Manifest, files []model.FileChange, rules *risk.Rules) ([]mo
 		if question == "" {
 			question = prompts[k]
 		}
-		out = append(out, finish(model.Layer{Title: ml.Title, Kind: k, Why: why, Prompt: question, Steps: ml.Steps, Files: fs}, rules))
+		out = append(out, finish(model.Layer{Title: ml.Title, Kind: k, Why: why, Prompt: question, Steps: ml.Steps, Found: ml.Found, Files: fs}, rules))
 	}
 	if len(out) == 0 {
 		return nil, problems, fmt.Errorf("manifest places no file from the diff")

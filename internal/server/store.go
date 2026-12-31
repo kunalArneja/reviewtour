@@ -20,6 +20,7 @@ import (
 	"github.com/kunalarneja/reviewtour/internal/layer"
 	"github.com/kunalarneja/reviewtour/internal/model"
 	"github.com/kunalarneja/reviewtour/internal/pr"
+	"github.com/kunalarneja/reviewtour/internal/snapshot"
 )
 
 // States of a review.
@@ -70,7 +71,7 @@ type Saved struct {
 type Brain interface {
 	Ready(context.Context) error
 	Read(ctx context.Context, links, files []string) ([]brain.Doc, error)
-	Explain(context.Context, *pr.Raw, []model.FileChange, []brain.Doc, string) (layer.Manifest, []string, error)
+	Explain(context.Context, *pr.Raw, []model.FileChange, []brain.Doc, string, string) (layer.Manifest, []string, error)
 }
 
 // Store keeps every review as plain files:
@@ -83,6 +84,7 @@ type Store struct {
 	Root    string
 	Brain   Brain
 	Fetch   func(repo string, n int) (*pr.Raw, error)
+	Repo    func(ctx context.Context, repo, sha, dir string) error
 	OnReady func(Job)
 
 	ctx     context.Context
@@ -98,7 +100,7 @@ func Open(ctx context.Context, root string, b Brain) (*Store, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{Root: root, Brain: b, Fetch: pr.Fetch, ctx: ctx, jobs: map[string]*Job{}, sending: map[string]bool{}, slots: make(chan struct{}, 2)}
+	s := &Store{Root: root, Brain: b, Fetch: pr.Fetch, Repo: snapshot.Fetch, ctx: ctx, jobs: map[string]*Job{}, sending: map[string]bool{}, slots: make(chan struct{}, 2)}
 	paths, _ := filepath.Glob(filepath.Join(root, "*", "*", "*", "job.json"))
 	for _, p := range paths {
 		var j Job
@@ -329,8 +331,20 @@ func (s *Store) work(j Job) {
 				return
 			}
 		}
-		step("Claude is reading the change and writing the walkthrough")
-		m, cut, err := s.Brain.Explain(ctx, raw, own, docs, j.Notes)
+		step("Getting the rest of the code so Claude can look things up")
+		copyDir, err := os.MkdirTemp("", "reviewtour-repo-")
+		if err != nil {
+			bad(err)
+			return
+		}
+		defer os.RemoveAll(copyDir)
+		repo := copyDir
+		if err := s.Repo(ctx, j.Repo, raw.HeadSHA, copyDir); err != nil {
+			repo = ""
+			opt.Notes = append(opt.Notes, "Claude saw only the changed lines, not the rest of the code: "+err.Error())
+		}
+		step("Claude is reading the change and the code around it")
+		m, cut, err := s.Brain.Explain(ctx, raw, own, docs, j.Notes, repo)
 		if err != nil {
 			bad(err)
 			return
@@ -338,6 +352,7 @@ func (s *Store) work(j Job) {
 		if len(cut) > 0 {
 			opt.Notes = append(opt.Notes, "The change was too long to give Claude in full. It saw only part of: "+strings.Join(cut, ", "))
 		}
+		opt.WrittenBy = "Claude"
 		opt.ManifestPath = filepath.Join(dir, "manifest.json")
 		if err := writeFile(opt.ManifestPath, m); err != nil {
 			bad(err)
