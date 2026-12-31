@@ -1,3 +1,3 @@
 module github.com/kunalarneja/reviewtour
 
-go 1.23
+go 1.26.12
